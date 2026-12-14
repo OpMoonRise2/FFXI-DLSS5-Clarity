@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/clarity-logo.png" alt="Final Fantasy XI DLSS 5 Clarity logo" width="600">
+</p>
+
 # FFXI-DLSS5-Clarity
 
 DLSS DLAA + DLSS 5 neural rendering for **Final Fantasy XI**, packaged for the loaders people
@@ -9,6 +13,20 @@ actually use (Ashita, HorizonXI, Phoenix, Windower 4, retail PlayOnline / Steam)
 > responsible for your own system, drivers, settings and other mods, and for the NVIDIA DLLs you download from
 > third parties. Client mods may break a server's rules: check yours first, because any account action is your
 > responsibility. Not affiliated with Square Enix, NVIDIA or any server. By installing, you accept these terms.
+
+## Original vs DLSS 5 Clarity
+
+Character creation scenes, with the original game on the left and DLSS 5 Clarity on the right.
+
+<p align="center">
+  <img src="docs/images/comparison-tarutaru-female.jpg" alt="Tarutaru female: original FFXI on the left, DLSS 5 Clarity on the right" width="100%">
+</p>
+<p align="center">
+  <img src="docs/images/comparison-elvaan-female.jpg" alt="Elvaan female: original FFXI on the left, DLSS 5 Clarity on the right" width="49%">
+  <img src="docs/images/comparison-hume-male.jpg" alt="Hume male: original FFXI on the left, DLSS 5 Clarity on the right" width="49%">
+</p>
+
+New to Clarity? Watch the [install guide on YouTube](https://www.youtube.com/watch?v=JU4_MjepznI).
 
 FFXI is a 2002 32-bit Direct3D 8 game with no DLSS of its own. This package wires together
 existing community work (credited in [CREDITS.md](CREDITS.md)) and adds a patched OptiScaler build
