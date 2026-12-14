@@ -26,7 +26,9 @@ Character creation scenes, with the original game on the left and DLSS 5 Clarity
   <img src="docs/images/comparison-hume-male.jpg" alt="Hume male: original FFXI on the left, DLSS 5 Clarity on the right" width="49%">
 </p>
 
-New to Clarity? Watch the [install guide on YouTube](https://www.youtube.com/watch?v=JU4_MjepznI).
+Watch the [full side-by-side comparison of every race](https://youtu.be/IqcWFOr8ZcY) on YouTube.
+
+New to Clarity? Watch the [install guide](https://www.youtube.com/watch?v=JU4_MjepznI).
 
 FFXI is a 2002 32-bit Direct3D 8 game with no DLSS of its own. This package wires together
 existing community work (credited in [CREDITS.md](CREDITS.md)) and adds a patched OptiScaler build
