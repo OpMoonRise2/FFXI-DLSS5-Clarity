@@ -2,6 +2,11 @@
   <img src="docs/images/clarity-logo.png" alt="Final Fantasy XI DLSS 5 Clarity logo" width="600">
 </p>
 
+<p align="center">
+  <a href="https://www.nexusmods.com/finalfantasy11/mods/51"><img src="https://img.shields.io/badge/Nexus%20Mods-Download-d98f40?logo=nexusmods&logoColor=white" alt="Download on Nexus Mods"></a>
+  <a href="https://github.com/OpMoonRise2/FFXI-DLSS5-Clarity/releases"><img src="https://img.shields.io/github/v/release/OpMoonRise2/FFXI-DLSS5-Clarity?label=GitHub%20release" alt="Latest GitHub release"></a>
+</p>
+
 # FFXI-DLSS5-Clarity
 
 DLSS DLAA + DLSS 5 neural rendering for **Final Fantasy XI**, packaged for the loaders people
@@ -26,7 +31,7 @@ Character creation scenes, with the original game on the left and DLSS 5 Clarity
   <img src="docs/images/comparison-hume-male.jpg" alt="Hume male: original FFXI on the left, DLSS 5 Clarity on the right" width="49%">
 </p>
 
-New to Clarity? Watch the [install guide on YouTube](https://www.youtube.com/watch?v=JU4_MjepznI).
+New to Clarity? Watch the [install guide on YouTube](https://www.youtube.com/watch?v=JU4_MjepznI). You can also download it from [Nexus Mods](https://www.nexusmods.com/finalfantasy11/mods/51).
 
 FFXI is a 2002 32-bit Direct3D 8 game with no DLSS of its own. This package wires together
 existing community work (credited in [CREDITS.md](CREDITS.md)) and adds a patched OptiScaler build
