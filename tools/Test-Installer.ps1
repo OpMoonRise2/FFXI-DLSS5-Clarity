@@ -385,8 +385,21 @@ Assert ($def.supersampling -eq '1.6' -and $def.bumpmapping -eq 'true' -and !$ret
 Assert ((Get-Content -Raw $wf.Settings) -match '^\uFEFF?<\?xml version="1.1"') 'windower: settings.xml keeps its own XML declaration'
 $rs = Get-Content -Raw "$($wf.Loader)\ReShade.ini"
 Assert ($rs -match 'FilterResolutionWidth=4096' -and $rs -match 'FilterResolutionHeight=2304') 'windower: depth filter follows the non-square 3D size'
+# Windower gets the ReShade build with its SetWindowsHookEx hooks off, so Windower keeps blocking keys from the game
+Assert ((Hash "$($wf.Loader)\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\windower\dxgi.dll')) -and (Hash (Join-Path $Package 'payload\windower\dxgi.dll')) -ne (Hash (Join-Path $Package 'payload\dxgi.dll'))) 'windower: Windower build of the game ReShade installed'
+Assert (!(Test-Path "$($wf.Loader)\windower")) 'windower: the Windower build is not also copied into a windower\ folder'
+Assert ((Hash "$ab\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\dxgi.dll'))) 'windower: a non-Windower install keeps the stock ReShade build'
 $chk = (& $setup -Action Check -Target $wf.Loader) -join "`n"
 Assert ($chk -match '3D drawn at 4096x2304; already set') 'windower: second Check reports nothing left to change'
+Assert ($chk -match 'Windower build of ReShade' -and $chk -notmatch 'dxgi.dll is ReShade .*not the tested build') 'windower: the Windower ReShade build counts as tested'
+# Upgrading from 1.3.3 on Windower: the stock build already there is swapped for the Windower one (backed up)
+$wu = WindowerFixture 'windower upgrade' "  <profile name=`"`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n"
+Copy-Item (Join-Path $Package 'payload\dxgi.dll') "$($wu.Loader)\dxgi.dll"
+& $setup -Action Install -Target $wu.Loader | Out-Null
+$bku = (Get-ChildItem $wu.Loader -Directory -Filter 'FFXI-Clarity-backup-*').FullName
+Assert ((Hash "$($wu.Loader)\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\windower\dxgi.dll'))) 'windower upgrade: stock ReShade swapped for the Windower build'
+& $setup -Action Restore -Target $wu.Loader -Backup $bku | Out-Null
+Assert ((Hash "$($wu.Loader)\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\dxgi.dll'))) 'windower upgrade: Restore puts the stock build back'
 $bk = (Get-ChildItem $wf.Loader -Directory -Filter 'FFXI-Clarity-backup-*').FullName
 Assert (Test-Path -LiteralPath "$bk\windower-settings.xml") 'windower: original settings.xml kept in the backup'
 & $setup -Action Restore -Target $wf.Loader -Backup $bk | Out-Null

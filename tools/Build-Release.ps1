@@ -20,7 +20,7 @@
 #>
 param(
     [Parameter(Mandatory)][string]$StackDir,
-    [string]$Version = '1.3.3',
+    [string]$Version = '1.3.4',
     [string]$ForkCommit = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -48,6 +48,9 @@ foreach ($f in 'd3d8.dll','dxgi.dll','dlss5-feed.addon32','ReshadeEffectShaderTo
     Put (Join-Path $StackDir $f) "payload\$f"
 }
 foreach ($f in 'host64\winmm.dll','host64\nvngx.dll_dlssnr.dll') { Put (Join-Path $StackDir $f) "payload\$f" }
+# Windower build of the game's ReShade: the same dxgi.dll with its SetWindowsHookEx hooks off, so Windower keeps
+# FFXI's own keyboard hook out and can still block console text and bound keys. Setup.ps1 installs it only for Windower.
+& (Join-Path $PSScriptRoot 'Patch-ReShadeForWindower.ps1') -Path (Join-Path $out 'payload\dxgi.dll') -OutFile (Join-Path $out 'payload\windower\dxgi.dll')
 
 # Tested configuration, written by Setup.ps1 only where the user has none (outside payload\ on purpose)
 foreach ($f in 'OptiScaler.ini','host64-ReShade.ini','dlss5-feed.cfg') { Put (Join-Path $repo "defaults\$f") "defaults\$f" }
