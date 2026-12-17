@@ -48,6 +48,7 @@ Assert ($rs -match 'FilterResolutionWidth=4096' -and $rs -match 'UseAspectRatioH
 Assert ($rs -notmatch '[A-Z]:\\') 'fresh: ReShade.ini has no absolute paths'
 Assert (($out -join "`n") -match 'Optional lighting pack not installed') 'fresh: missing lighting pack reported'
 Assert ((Get-Content -Raw "$f\dlss5-feed.cfg") -match '(?m)^host_window=1') 'fresh: helper window visible (host_window=1)'
+Assert ((Test-Path "$f\FFXI-Clarity-multibox\Run-ClarityOff.cmd") -and (Test-Path "$f\FFXI-Clarity-multibox\off\ReShade.ini")) 'fresh: multibox launchers installed'
 $bk = (Get-ChildItem $f -Directory -Filter 'FFXI-Clarity-backup-*').FullName
 & $setup -Action Restore -Target $f -Backup $bk | Out-Null
 Assert (!(Test-Path "$f\host64\winmm.dll")) 'fresh: restore removes added DLL'
@@ -432,6 +433,42 @@ try {
     Assert ($chk -notmatch 'Windower') 'windower retail: without -Windower nothing is assumed'
     Assert (Test-Path (Join-Path $root 'retail\FINAL FANTASY XI\d3d8.dll')) 'windower retail: dgVoodoo also in the game folder'
 } finally { $global:ClarityFakePolDir = $null }
+
+# Multiboxing (rally510, 2026-11/12): one folder, a high-resolution main profile and a low-resolution alt profile.
+# Without -OffProfile the two 3D sizes are refused; with it the alt profile is left alone and gets a Clarity-off launcher.
+$mb = WindowerFixture 'windower multibox' "  <profile name=`"Main`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n  <profile name=`"Alts`">`r`n    <width>1280</width>`r`n    <height>720</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n"
+$chk = (& $setup -Action Check -Target $mb.Loader) -join "`n"
+Assert ($chk -match 'NEEDED: Windower profiles starting from .* different 3D sizes') 'multibox: two sizes without -OffProfile are still refused'
+$chk = (& $setup -Action Check -Target $mb.Loader -OffProfile 'Alts') -join "`n"
+Assert ($chk -notmatch 'NEEDED' -and $chk -match "Windower profile 'Main': 2560x1440, 3D drawn at 4096x2304" -and $chk -match "Windower profile 'Alts': Clarity off\. Install writes FFXI-Clarity-multibox\\Start Alts - Clarity off\.cmd") 'multibox: -OffProfile Alts passes and names the launcher'
+& $setup -Action Install -Target $mb.Loader -OffProfile 'Alts' | Out-Null
+$x = WindowerXml $mb.Settings
+$main = $x.settings.profile | Where-Object { $_.name -eq 'Main' }; $alts = $x.settings.profile | Where-Object { $_.name -eq 'Alts' }
+Assert ($main.supersampling -eq '1.6' -and !$alts.supersampling -and !$alts.bumpmapping) 'multibox: settings.xml changed for the main profile only'
+Assert ((Get-Content -Raw "$($mb.Loader)\ReShade.ini") -match 'FilterResolutionWidth=4096' -and (Get-Content -Raw "$($mb.Loader)\ReShade.ini") -match 'FilterResolutionHeight=2304') 'multibox: depth filter follows the main profile'
+$launcher = "$($mb.Loader)\FFXI-Clarity-multibox\Start Alts - Clarity off.cmd"
+Assert ((Test-Path -LiteralPath $launcher) -and (Get-Content -Raw -LiteralPath $launcher) -match ('call "%~dp0Run-ClarityOff\.cmd" "' + [regex]::Escape("$($mb.Windower)\Windower.exe") + '" -p="Alts"')) 'multibox: launcher starts Windower.exe with -p="Alts" through Run-ClarityOff.cmd'
+$off = "$($mb.Loader)\FFXI-Clarity-multibox"
+$runOff = Get-Content -Raw "$off\Run-ClarityOff.cmd"
+Assert ($runOff -match 'set "RESHADE_BASE_PATH_OVERRIDE=%~dp0off"' -and $runOff -match 'RESHADE_DISABLE_NETWORK_HOOK=1' -and $runOff.Contains("`r`n")) 'multibox: Run-ClarityOff.cmd points ReShade at off\ (CRLF)'
+Assert ((Get-Content -Raw "$off\off\ReShade.ini") -match '(?m)^PresetPath=\.\\Off\.ini' -and (Get-Content -Raw "$off\off\Off.ini") -match '(?m)^Techniques=\r?$') 'multibox: off\ holds an empty preset'
+Assert (!(Get-ChildItem "$off\off" -File | Where-Object { $_.Extension -in '.addon32','.addon','.fx','.fxh' })) 'multibox: off\ holds no add-ons or shaders'
+Assert ((Get-Content -Raw "$($mb.Loader)\ReShade.ini") -notmatch 'BasePath') 'multibox: the main ReShade.ini has no BasePath that would win over the override'
+$bk = (Get-ChildItem $mb.Loader -Directory -Filter 'FFXI-Clarity-backup-*').FullName
+& $setup -Action Restore -Target $mb.Loader -Backup $bk | Out-Null
+Assert (!(Test-Path -LiteralPath $launcher) -and !(Test-Path "$off\Run-ClarityOff.cmd") -and !((WindowerXml $mb.Settings).settings.profile | Where-Object { $_.name -eq 'Main' }).supersampling) 'multibox: restore removes the launchers and puts settings.xml back'
+# Comma-separated through Install.cmd's single -File argument, and the refusals
+$mb3 = WindowerFixture 'windower multibox three' "  <profile name=`"Main`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n  <profile name=`"Alt One`">`r`n    <width>1280</width>`r`n    <height>720</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n  <profile name=`"Alt:Two`">`r`n    <width>1024</width>`r`n    <height>768</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n"
+& $setup -Action Install -Target $mb3.Loader -OffProfile 'Alt One, Alt:Two' | Out-Null
+Assert ((Test-Path -LiteralPath "$($mb3.Loader)\FFXI-Clarity-multibox\Start Alt One - Clarity off.cmd") -and (Get-Content -Raw -LiteralPath "$($mb3.Loader)\FFXI-Clarity-multibox\Start Alt_Two - Clarity off.cmd") -match '-p="Alt:Two"') 'multibox: comma-separated names, file-name characters replaced, real name kept'
+$chk = (& $setup -Action Check -Target $mb.Loader -OffProfile 'alts') -join "`n"
+Assert ($chk -match "NEEDED: -OffProfile `"alts`" is not a Windower profile that starts a game from .*Profiles there: 'Main', 'Alts'") 'multibox: an unknown profile name is refused and the real names listed'
+$chk = (& $setup -Action Check -Target $mb.Loader -OffProfile 'Main,Alts') -join "`n"
+Assert ($chk -match 'NEEDED: Every Windower profile that starts a game from .* is in -OffProfile') 'multibox: switching every profile off is refused'
+$chk = (& $setup -Action Check -Target $f -OffProfile 'Alts') -join "`n"
+Assert ($chk -match 'NEEDED: -OffProfile names Windower profiles, but no Windower folder was found') 'multibox: -OffProfile without Windower is refused'
+$refused = $false; try { & $setup -Action Install -Target $mb.Loader -OffProfile 'Nope' | Out-Null } catch { $refused = $true }
+Assert ($refused -and !(Test-Path "$($mb.Loader)\FFXI-Clarity-multibox\Start Nope - Clarity off.cmd")) 'multibox: a refused -OffProfile writes nothing'
 
 # Retail PlayOnline / Steam without a loader (played on Steam retail 2026-10-22). pol.exe runs the game, but FFXiMain.dll
 # resolves d3d8.dll in the FINAL FANTASY XI folder: dgVoodoo and its config must be there too, and a DirectDraw

@@ -20,7 +20,7 @@
 #>
 param(
     [Parameter(Mandatory)][string]$StackDir,
-    [string]$Version = '1.3.3',
+    [string]$Version = '1.3.4',
     [string]$ForkCommit = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -42,6 +42,8 @@ Get-ChildItem (Join-Path $repo 'licenses') -File | ForEach-Object { Put $_.FullN
 Put (Join-Path $repo 'presets\FFXI-Clarity.ini') 'payload\FFXI-Clarity.ini'
 Put (Join-Path $repo 'presets\Clarity-Lumenite-Strong.ini') 'payload\presets\Clarity-Lumenite-Strong.ini'
 Put (Join-Path $repo 'presets\Clarity-Lumenite-QuantMotion.ini') 'payload\presets\Clarity-Lumenite-QuantMotion.ini'
+# Multiboxing: launchers and the empty ReShade folder that Run-ClarityOff.cmd points game windows at (Clarity off).
+foreach ($f in 'Run-ClarityOff.cmd','Run-NoReShadeKeys.cmd','off\ReShade.ini','off\Off.ini') { Put (Join-Path $repo "multibox\$f") "payload\FFXI-Clarity-multibox\$f" }
 
 # Redistributable binaries
 foreach ($f in 'd3d8.dll','dxgi.dll','dlss5-feed.addon32','ReshadeEffectShaderToggler.addon32','ReshadeEffectShaderToggler.ini','host64\dxgi.dll','host64\dlss5-feed-host64.exe') {

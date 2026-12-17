@@ -87,7 +87,7 @@ dgVoodoo's licence only allows shipping it with a mod for a particular game. For
 ## Install
 
 1. Close FFXI. Download the release zip and extract the `FFXI-DLSS5-Clarity-<version>` folder
-   **directly inside** your client's `bootloader` folder, e.g. `Ashita\bootloader\FFXI-DLSS5-Clarity-1.3.3\`.
+   **directly inside** your client's `bootloader` folder, e.g. `Ashita\bootloader\FFXI-DLSS5-Clarity-1.3.4\`.
    On Windower 4 that is the folder your Windower profile starts the game from: the folder holding its loader
    on a private server, or the PlayOnline folder holding `pol.exe` on retail (see [Windower 4](#windower-4)).
    On retail started from PlayOnline or Steam, it is the PlayOnline folder holding `pol.exe` (see
@@ -134,8 +134,8 @@ Retail works when started straight from PlayOnline or Steam (played on Steam ret
 terms for the official servers prohibit third-party tools that modify the client: see the notice at the top.
 
 1. Close FFXI and PlayOnline. Extract the package into the PlayOnline folder that holds `pol.exe`, for example
-   `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.3\` or, on Steam,
-   `...\steamapps\common\FFXINA\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.3\`.
+   `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.4\` or, on Steam,
+   `...\steamapps\common\FFXINA\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.4\`.
 2. Run `Check.cmd`, then `Install.cmd`, as in [Install](#install). It recognises the PlayOnline folder (from
    the registry, or the `FINAL FANTASY XI` folder beside it) and says so.
 
@@ -175,7 +175,7 @@ Windower 4 works on private servers and on retail. Close the Windower launcher a
   Windower folder it is found by itself: run `Check.cmd` and `Install.cmd` as usual. Otherwise pass Windower's
   folder: `Install.cmd -Windower "D:\Games\Windower4"`.
 - **Retail:** your profile starts `pol.exe`, so extract the package into the PlayOnline folder that holds it
-  (for example `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.3\`)
+  (for example `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.4\`)
   and pass Windower's folder: `Check.cmd -Windower "C:\Windower4"`, then `Install.cmd -Windower "C:\Windower4"`.
   The installer finds `pol.exe` the way Windower does (beside Windower, then PlayOnline's install folder).
 
@@ -209,6 +209,48 @@ draws themselves are screen-sized. The effects then start somewhere inside the s
 with draw order. Characters and NPC body parts blink and lose shading, shadows in tunnels shake, nameplates
 move with the camera, zones load in dark, and the DLSS feed rebuilds every few seconds, which wipes its
 history. Picking other shader hashes only moves the problem.
+
+## Multiboxing (Clarity on the main window only)
+
+With several characters on one PC, every game window starts from the same `pol.exe` or loader folder, so they
+all load Clarity. To keep it on your main window and off on the others, start the other windows through
+`FFXI-Clarity-multibox\Run-ClarityOff.cmd` (installed beside `pol.exe` / your loader). A window started that way
+runs with no ReShade effects, no ReShade add-ons and no "DLSS 5 Feed host" helper, so it costs almost nothing
+beyond the game itself. Windows started the usual way keep Clarity on. Nothing on disk is switched: closing
+that window ends it.
+
+**Windower 4.** Give your main and alt characters their own Windower profiles (for example `Main` at 2560x1440
+and `Alts` at 1280x720), then name the alt profiles when you install:
+
+```
+Install.cmd -Windower "C:\Windower4" -OffProfile "Alts"
+```
+
+(Several profiles: `-OffProfile "Alts,Mule"`.) The installer then:
+
+- writes `FFXI-Clarity-multibox\Start Alts - Clarity off.cmd`. Start that profile with it (make a desktop shortcut
+  to it); start your main profile from the Windower launcher as before.
+- leaves the `Alts` profile out of the Windower changes: its supersampling and bump mapping stay as they are, and
+  its window size no longer has to give the same 3D size as the main profile's. Without `-OffProfile`, two
+  profiles with different sizes in one folder are refused, because ReShade's depth filter can match only one.
+  With Clarity off, the alt profile can go back to supersampling 1 in the Windower launcher.
+
+The launcher it writes runs `Windower.exe -p="Alts"`, which starts that profile without showing the launcher.
+Per-character settings in your own init script keep working: this only decides what ReShade loads.
+
+**Other launchers (Ashita, xiloader, PlayOnline).** Put `Run-ClarityOff.cmd` in front of the command that
+starts the window, for example in a shortcut:
+
+```
+"C:\Ashita\bootloader\FFXI-Clarity-multibox\Run-ClarityOff.cmd" "C:\Ashita\Ashita-cli.exe" alt.ini
+```
+
+How it works: ReShade (`dxgi.dll`) reads the `RESHADE_BASE_PATH_OVERRIDE` environment variable when the game
+window opens. `Run-ClarityOff.cmd` sets it to `FFXI-Clarity-multibox\off\`, which holds a ReShade.ini with an
+empty preset and no add-ons, and also sets `RESHADE_DISABLE_NETWORK_HOOK` (no add-ons at all) and
+`RESHADE_DISABLE_INPUT_HOOK` (ReShade leaves that window's keyboard and mouse alone). The launcher hands these
+to the game it starts. A `BasePath` line under `[INSTALL]` in your own `ReShade.ini` wins over the variable;
+`Check.cmd` warns about one.
 
 ## What the installer changes
 
@@ -248,7 +290,11 @@ It works only inside the bootloader folder it is pointed at (by default, the boo
   consumer (RenoDX, Deep Fried Chicken) is in `host64\`, the NVIDIA DLLs are missing, the folder is a launcher's
   own install folder rather than the game's bootloader (for example `HorizonXI_Launcher`), or a package file fails
   its hash check. Each `NEEDED:` line in `Check.cmd` names the file and what to do.
-- **Windower 4 only:** the profile values in [Windower 4](#windower-4), in Windower's `settings.xml`.
+- **Windower 4 only:** the profile values in [Windower 4](#windower-4), in Windower's `settings.xml`. Profiles
+  named in `-OffProfile` are left alone and get a `Start <profile> - Clarity off.cmd` in `FFXI-Clarity-multibox\`
+  (see [Multiboxing](#multiboxing-clarity-on-the-main-window-only)).
+- **Always added:** `FFXI-Clarity-multibox\` (`Run-ClarityOff.cmd`, `Run-NoReShadeKeys.cmd` and the empty
+  `off\` ReShade folder). They do nothing until you start a window with them.
 - **Retail PlayOnline only:** `d3d8.dll` and `dgVoodoo.conf` in the `FINAL FANTASY XI` folder too (backed up
   under `game\` in the backup folder), and the depth filter from the registry's background resolution. It
   refuses a DirectDraw wrapper beside `pol.exe` and other graphics wrappers in the game folder. See
@@ -285,6 +331,17 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
 
 ## Changes
 
+- **1.3.4** (installer, launchers, tests and README; same binaries and settings as 1.3.3): **multiboxing.**
+  Requested by a retail multiboxer: Clarity on the main window, off on the alts, from one PlayOnline folder.
+  - New `FFXI-Clarity-multibox\Run-ClarityOff.cmd` starts a launcher so the game windows it opens run without
+    Clarity (no effects, no add-ons, no helper), through ReShade's `RESHADE_BASE_PATH_OVERRIDE`. Nothing on disk
+    is switched, so main and alt windows run side by side. See
+    [Multiboxing](#multiboxing-clarity-on-the-main-window-only).
+  - `Install.cmd -OffProfile "<profile>"` (Windower 4) writes a `Start <profile> - Clarity off.cmd` for each named
+    profile and leaves those profiles out of the `settings.xml` changes and the one-3D-size rule, so a high-resolution
+    main profile and a low-resolution alt profile in one folder are no longer refused.
+  - New `Run-NoReShadeKeys.cmd` to check a report of Windower-blocked keys reaching the game (see
+    [Troubleshooting](#troubleshooting)).
 - **1.3.3** (installer, tests and README; same binaries and settings as 1.3.2): **refuses the Ashita root folder.**
   Extracted into the Ashita root (the folder with `Ashita-cli.exe`, `addons\`, `config\` and `bootloader\`) instead
   of `bootloader\`, 1.3.2 passed `Check.cmd`, `Install.cmd` and the host self-test, but the game, which starts from
@@ -514,6 +571,17 @@ Logs: `bootloader\dlss5-feed.log` (game side), `bootloader\host64\dlss5-feed-hos
   `cast_key=` in its `config:` line; 0 means off. Re-run `Install.cmd` or set `cast_key=120` and `cast_mods=2`.
 - **The OptiScaler menu does not open.** The key goes to the helper window, not the game: Alt+Tab to "DLSS 5
   Feed host" (or Ctrl+F9 in game) and press F6 or Insert. The title bar names the key.
+- **Windower: keys you bound or typed in the console reach the game anyway** (console text also appears in the
+  chat line, a Ctrl+Space bind opens chat). Reported on retail Windower 4 with Clarity 1.3.x. Our lead, not yet
+  confirmed on a PC: ReShade 6.8 replaces Windows' `GetMessage` with its own version that never calls the
+  function it replaced, so a filter another program put on `GetMessage` (as Windower may do to block keys)
+  is skipped. To check, close the game and start your profile with
+  `FFXI-Clarity-multibox\Run-NoReShadeKeys.cmd "C:\Windower4\Windower.exe" -p="Main"`. It keeps Clarity on but
+  turns ReShade's keyboard and mouse hooks off for that window. If the keys stay blocked that way, that is the
+  cause, and starting your main profile like this is the workaround until a fix. What you give up in that window:
+  the in-game ReShade overlay key (F5 / Home) and Ctrl+F9; the Ctrl+Shift+F1-F6 keys and the helper window
+  (Alt+Tab, then F6 / Insert) still work. Please report the result either way in an issue. Windows started with
+  `Run-ClarityOff.cmd` already run without those hooks.
 - **Low fps right after login or zoning.** The first `600 frames:` line in `dlss5-feed.log` can read ~10 fps
   while the zone loads; check the next lines. Also check that FFXI's own background fps limit is not active
   while the game window lacks focus.

@@ -1,0 +1,50 @@
+# Builds a release zip from the last release's tested binaries plus this branch's installer, launchers and docs,
+# then runs tools\Test-Installer.ps1 on it in Windows PowerShell (what Install.cmd uses). No game or GPU involved:
+# the two NVIDIA DLLs are stand-ins with an x64 PE header.
+name: Installer tests
+on:
+  workflow_dispatch:
+    inputs:
+      base_release:
+        description: Release whose payload binaries are reused
+        default: v1.3.3
+  push:
+    paths: ['installer/**', 'tools/**', 'multibox/**', 'defaults/**', 'presets/**', '.github/workflows/installer-tests.yml']
+jobs:
+  test:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the base release's payload
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ inputs.base_release || 'v1.3.3' }}
+        run: |
+          gh release download $env:BASE --repo $env:GITHUB_REPOSITORY --pattern '*.zip' --dir base
+          Expand-Archive (Get-ChildItem base\*.zip).FullName -DestinationPath base\x
+          $pkg = (Get-ChildItem base\x -Directory)[0].FullName
+          New-Item -ItemType Directory stack | Out-Null
+          Copy-Item "$pkg\payload\*" stack -Recurse
+          "PKG=$pkg" >> $env:GITHUB_ENV
+      - name: Build the release zip
+        shell: powershell
+        run: |
+          $fork = (Get-Content -Raw "$env:PKG\manifest.json" | ConvertFrom-Json).ForkCommit
+          & .\tools\Build-Release.ps1 -StackDir (Resolve-Path stack).Path -ForkCommit $fork
+      - name: Installer tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $nv = New-Item -ItemType Directory nv -Force
+          foreach ($n in 'nvngx_dlss.dll','nvngx_dlssnr.dll') {
+            $b = New-Object byte[] 256; $b[0]=0x4D; $b[1]=0x5A; $b[60]=64; $b[64]=0x50; $b[65]=0x45; $b[68]=0x64; $b[69]=0x86; $b[100]=[byte][char]$n[6]
+            [IO.File]::WriteAllBytes((Join-Path $nv $n), $b)
+          }
+          $pkg = (Get-ChildItem dist -Directory)[0].FullName
+          & .\tools\Test-Installer.ps1 -Package $pkg -NvidiaDir $nv.FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-zip
+          path: dist/*.zip

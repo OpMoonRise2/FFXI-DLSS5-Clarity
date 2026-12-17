@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6)
+param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile)
 $ErrorActionPreference='Stop'
 if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent($PSScriptRoot).FullName }
 function Hash([string]$p) { $s=[IO.File]::OpenRead($p); $h=[Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($h.ComputeHash($s))).Replace('-','') } finally { $s.Dispose(); $h.Dispose() } }
@@ -233,6 +233,14 @@ foreach($c in $conflicts){$problems.Add("host64\$($c.Name) is another neural con
 # Found automatically when the bootloader folder sits inside the Windower folder; otherwise pass -Windower
 # (retail: the PlayOnline folder holding pol.exe is the target, and Windower lives elsewhere).
 $win=$null
+# Multiboxing: Windower profiles named in -OffProfile run without Clarity (rally510's request: effects on the main
+# window only). One pol.exe / loader folder serves every account, so nothing on disk can tell the windows apart;
+# ReShade reads RESHADE_BASE_PATH_OVERRIDE when the game window opens, and FFXI-Clarity-multibox\Run-ClarityOff.cmd
+# sets it to a folder with no effects and no add-ons (so no DLSS feed and no helper). Install writes one
+# "Start <profile> - Clarity off.cmd" per named profile. Those profiles are left out of the settings.xml changes and
+# of the one-3D-size rule below, because ReShade's depth filter only matters where the effects run.
+$offNames=@($OffProfile | ForEach-Object {"$_" -split ','} | ForEach-Object {$_.Trim()} | Where-Object {$_})
+$offStarts=@()
 # Where Windower starts a profile's <executable> (pol.exe when unset), in the launcher's own order: the path as
 # given, then beside Windower, then the PlayOnline install folder from the registry (retail).
 function WindowerExe([string]$exe,[string]$winDir){
@@ -244,6 +252,8 @@ function WindowerExe([string]$exe,[string]$winDir){
     }
     return $beside
 }
+# File name of the launcher Install writes for an -OffProfile profile (characters Windows refuses in a file name become _).
+function OffLauncherName([string]$n){"Start $($n -replace '[\\/:*?"<>|]','_') - Clarity off.cmd"}
 if(!$Windower){$up=Split-Path $root -Parent;if($up -and (Test-Path -LiteralPath (Join-Path $up 'Windower.exe')) -and (Test-Path -LiteralPath (Join-Path $up 'settings.xml'))){$Windower=$up}}
 if($Windower -and !(Test-Path -LiteralPath $Windower -PathType Container)){$problems.Add("-Windower `"$Windower`" is not a folder. Pass the folder that holds Windower.exe and settings.xml (for example -Windower `"D:\Games\Windower4`").");$Windower=$null}
 if($Windower){
@@ -258,13 +268,20 @@ if($Windower){
             foreach($node in $winXml.Doc.SelectNodes('/settings/profile')){
                 $exe=$node.SelectSingleNode('executable');$exe=$(if($exe -and $exe.InnerText.Trim()){$exe.InnerText.Trim()}else{'pol.exe'})
                 $full=WindowerExe $exe $winDir;$started+=$full
-                if($full.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase)){$winProfiles+=$node}
+                if($full.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase)){
+                    if($offNames -contains $node.GetAttribute('name')){$offStarts+=$node.GetAttribute('name')}else{$winProfiles+=$node}
+                }
             }
-            if(!$winProfiles.Count){$problems.Add("No Windower profile in $winSettings starts a game from $root (they start: $(($started | Select-Object -Unique) -join ', ')). Install into the folder your profile starts: on retail the PlayOnline folder that holds pol.exe, on a private server the folder holding its loader (or set the profile's executable to the loader in this folder, for example $(Join-Path $root 'xiloader.exe'), in the Windower launcher). Then run Check.cmd again.")}
+            foreach($n in $offNames){
+                if($n -match '["%^!]'){$problems.Add("-OffProfile `"$n`": a profile name with a double quote, % ^ or ! cannot be started from a .cmd file. Rename the profile in the Windower launcher, then run Check.cmd again.")}
+                elseif($offStarts -notcontains $n){$problems.Add("-OffProfile `"$n`" is not a Windower profile that starts a game from $root. Profiles there: $((@($winXml.Doc.SelectNodes('/settings/profile') | ForEach-Object {$_.GetAttribute('name')} | Where-Object {$_}) | ForEach-Object {"'$_'"}) -join ', '). Names must match exactly.")}
+            }
+            if($offStarts.Count -and !$winProfiles.Count){$problems.Add("Every Windower profile that starts a game from $root is in -OffProfile, so Clarity would run nowhere. Leave the profile of your main window out of -OffProfile.")}
+            if(!$winProfiles.Count -and !$offStarts.Count){$problems.Add("No Windower profile in $winSettings starts a game from $root (they start: $(($started | Select-Object -Unique) -join ', ')). Install into the folder your profile starts: on retail the PlayOnline folder that holds pol.exe, on a private server the folder holding its loader (or set the profile's executable to the loader in this folder, for example $(Join-Path $root 'xiloader.exe'), in the Windower launcher). Then run Check.cmd again.")}
             else{
                 # The launcher's last start left the window size in the registry; used when the profile has none.
                 $reg=$null;foreach($k in 'PlayOnlineUS','PlayOnline','PlayOnlineEU'){$p="HKLM:\SOFTWARE\WOW6432Node\$k\SquareEnix\FinalFantasyXI";if(Test-Path $p){$reg=Get-ItemProperty $p;break}}
-                $win=@{Settings=$winSettings;Profiles=@()}
+                $win=@{Settings=$winSettings;Profiles=@();Dir=$winDir;Off=@($offStarts | Select-Object -Unique)}
                 foreach($node in $winProfiles){
                     $name=$node.GetAttribute('name');$label=$(if($name){"'$name'"}else{'(default)'})
                     $get={param($n) $e=$node.SelectSingleNode($n);if($e){$e.InnerText.Trim()}else{$null}}
@@ -295,6 +312,7 @@ if($Windower){
 # into the PlayOnline menus; when PlayOnline hands over to the game its device closes, ReShade unloads the
 # add-ons, the Shader Toggler does not unregister and pol.exe crashes in ntdll.dll. That wrapper is refused, and
 # so are other graphics wrappers in the game folder.
+if($offNames.Count -and !$Windower){$problems.Add("-OffProfile names Windower profiles, but no Windower folder was found. Pass it too, for example -Windower `"C:\Windower4`" -OffProfile `"$($offNames -join ',')`". With another launcher, start the windows that should run without Clarity through FFXI-Clarity-multibox\Run-ClarityOff.cmd instead (see README.md, Multiboxing).")}
 $retail=$null
 if(Test-Path -LiteralPath (Join-Path $root 'pol.exe')){
     $game=$null;$fromReg=$false
@@ -341,7 +359,9 @@ if($win){
         Write-Output "Windower profile $($pr.Label): $($pr.Width)x$($pr.Height), 3D drawn at $($pr.BgW)x$($pr.BgH); $what."
     }
     Write-Output "ReShade.ini depth filter: Install sets $($win.Profiles[0].BgW)x$($win.Profiles[0].BgH) to match the Windower 3D size (-DepthFilter is not used with Windower)."
+    foreach($n in $win.Off){Write-Output "Windower profile '$n': Clarity off. Install writes FFXI-Clarity-multibox\$(OffLauncherName $n); start that profile with it (its settings.xml values are left as they are)."}
 }
+if($win -and $win.Off.Count -and (ReadText (SafePath $root 'ReShade.ini')) -match '(?im)^\s*BasePath\s*='){Write-Output "WARNING: ReShade.ini sets [INSTALL] BasePath, which ReShade reads before RESHADE_BASE_PATH_OVERRIDE: the Clarity-off launchers will not switch anything off. Remove that BasePath line to use them."}
 if($retail){
     Write-Output "Retail PlayOnline: FFXI loads Direct3D 8 from $($retail.Game). Install also puts dgVoodoo's d3d8.dll and dgVoodoo.conf there (backed up; Restore.cmd takes them out again)."
     if(!$win -and !$PSBoundParameters.ContainsKey('DepthFilter') -and $retail.BgW){
@@ -437,6 +457,14 @@ if($win){
     $rs=SetIni $rs 'DEPTH' 'UseAspectRatioHeuristics' '4'
 }
 $changes['ReShade.ini']=@{Text=$rs}
+# One launcher per -OffProfile profile. Run-ClarityOff.cmd (payload) sets ReShade's base path to its off\ folder, then
+# starts Windower with that profile; the Windower launcher hands its environment to pol.exe / the loader.
+if($win){
+    foreach($n in $win.Off){
+        $exe=Join-Path $win.Dir 'Windower.exe'
+        $changes["FFXI-Clarity-multibox\$(OffLauncherName $n)"]=@{Text=("@echo off`r`nrem Written by FFXI-DLSS5-Clarity Install.cmd -OffProfile: starts Windower profile `"$n`" with Clarity off for its game window.`r`nrem Your other profiles keep Clarity on. Run Install.cmd again to rewrite this file; Restore.cmd removes it.`r`ncall `"%~dp0Run-ClarityOff.cmd`" `"$exe`" -p=`"$n`"`r`n")}
+    }
+}
 if($dgFixed){$changes['dgVoodoo.conf']=@{Text=$dgFixed}}
 if(!$dg){$changes['dgVoodoo.conf']=@{Text="[General]`r`nOutputAPI=d3d11_fl11_0`r`nFullScreenMode=false`r`n[DirectX]`r`nVRAM=$setVram`r`nResolution=unforced`r`ndgVoodooWatermark=false`r`n"}}
 # Retail: the same dgVoodoo and configuration beside FFXiMain.dll, where the game resolves d3d8.dll.
