@@ -323,8 +323,9 @@ $global:ClarityFakeGpus = @('NVIDIA GeForce RTX 4060')
 #     Another build is made by appending bytes to the tested one (still a valid x64 DLL, different hash).
 function OtherDlssNr($p) { Copy-Item (Join-Path $NvidiaDir 'nvngx_dlssnr.dll') $p -Force; $s = [IO.File]::Open($p, 'Append'); try { $s.Write([byte[]](7,7,7), 0, 3) } finally { $s.Dispose() } }
 $global:ClarityFakeGpus = @('NVIDIA GeForce RTX 4070 Ti')
-# Needs the real tested nvngx_dlssnr.dll in -NvidiaDir (CI runs with stand-ins): skipped otherwise.
-if ((Hash (Join-Path $NvidiaDir 'nvngx_dlssnr.dll')) -eq '8270B350CD82DE5CE89806872CDD6B6A9249B80836B91BBEB3573470744CC206') {
+# The next two cases need the real tested nvngx_dlssnr.dll in -NvidiaDir (CI runs with stand-ins): skipped otherwise.
+$haveTestedDlssNr = (Hash (Join-Path $NvidiaDir 'nvngx_dlssnr.dll')) -eq '8270B350CD82DE5CE89806872CDD6B6A9249B80836B91BBEB3573470744CC206'
+if ($haveTestedDlssNr) {
     $t = Fixture 'dlssnr tested'
     $chk = (& $setup -Action Check -Target $t) -join "`n"
     Assert ($chk -match 'File prerequisites passed' -and $chk -notmatch 'nvngx_dlssnr') 'dlssnr tested build on RTX 40: passes, nothing to say'
@@ -352,6 +353,7 @@ $chk = (& $setup -Action Check -Target $m) -join "`n"
 Assert ($chk -match 'File prerequisites passed' -and $chk -match 'not the tested build' -and $chk -notmatch 'NEEDED') 'dlssnr unknown build, signature cmdlet unavailable: passes with a note'
 # Dependencies\ wins over a different host64\ copy: the user follows the fix and Install replaces the bad one
 $global:ClarityFakeGpus = @('NVIDIA GeForce RTX 4070 Ti'); $global:ClarityFakeSignature = 'Valid'
+if (!$haveTestedDlssNr) { 'SKIP: Dependencies dlssnr replacement (-NvidiaDir has no tested nvngx_dlssnr.dll)' } else {
 $r = Fixture 'dlssnr replaced'; OtherDlssNr "$r\host64\nvngx_dlssnr.dll"; $bad = Hash "$r\host64\nvngx_dlssnr.dll"
 $deps = Join-Path $Package 'Dependencies'; $depFile = Join-Path $deps 'nvngx_dlssnr.dll'
 if (Test-Path -LiteralPath $depFile) { throw "The package under test already has $depFile; remove it first." }
@@ -366,6 +368,7 @@ try {
     & $setup -Action Restore -Target $r -Backup $bk | Out-Null
     Assert ((Hash "$r\host64\nvngx_dlssnr.dll") -eq $bad) 'Dependencies dlssnr: restore put the old copy back'
 } finally { Remove-Item -LiteralPath $depFile -Force }
+}
 $global:ClarityFakeGpus = @('NVIDIA GeForce RTX 4060'); $global:ClarityFakeSignature = 'HashMismatch'
 
 # Windower 4: the bootloader sits inside the Windower folder and a profile starts its loader. Windower's 3D size
