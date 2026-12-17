@@ -323,9 +323,12 @@ $global:ClarityFakeGpus = @('NVIDIA GeForce RTX 4060')
 #     Another build is made by appending bytes to the tested one (still a valid x64 DLL, different hash).
 function OtherDlssNr($p) { Copy-Item (Join-Path $NvidiaDir 'nvngx_dlssnr.dll') $p -Force; $s = [IO.File]::Open($p, 'Append'); try { $s.Write([byte[]](7,7,7), 0, 3) } finally { $s.Dispose() } }
 $global:ClarityFakeGpus = @('NVIDIA GeForce RTX 4070 Ti')
-$t = Fixture 'dlssnr tested'
-$chk = (& $setup -Action Check -Target $t) -join "`n"
-Assert ($chk -match 'File prerequisites passed' -and $chk -notmatch 'nvngx_dlssnr') 'dlssnr tested build on RTX 40: passes, nothing to say'
+# Needs the real tested nvngx_dlssnr.dll in -NvidiaDir (CI runs with stand-ins): skipped otherwise.
+if ((Hash (Join-Path $NvidiaDir 'nvngx_dlssnr.dll')) -eq '8270B350CD82DE5CE89806872CDD6B6A9249B80836B91BBEB3573470744CC206') {
+    $t = Fixture 'dlssnr tested'
+    $chk = (& $setup -Action Check -Target $t) -join "`n"
+    Assert ($chk -match 'File prerequisites passed' -and $chk -notmatch 'nvngx_dlssnr') 'dlssnr tested build on RTX 40: passes, nothing to say'
+} else { 'SKIP: dlssnr tested build on RTX 40 (-NvidiaDir has no tested nvngx_dlssnr.dll)' }
 $o = Fixture 'dlssnr original'; OtherDlssNr "$o\host64\nvngx_dlssnr.dll"; $global:ClarityFakeSignature = 'Valid'
 $chk = (& $setup -Action Check -Target $o) -join "`n"
 Assert ($chk -match "NEEDED: host64\\nvngx_dlssnr.dll is NVIDIA's original build.*RTX 4070 Ti.*DLAA only.*Dependencies\\.*Install.cmd -AllowDlaaOnly") 'dlssnr original on RTX 40: Check refuses, names the card, the fix and the override'
