@@ -192,7 +192,7 @@ foreach($pair in @(@('d3d8.dll','dgVoodoo'),@('dxgi.dll','ReShade'),@('host64\dx
     $p=SafePath $root $pair[0]
     if(Test-Path -LiteralPath $p){
         $hash=Hash $p
-        if($hash -eq $manifest.Files.('payload\'+$pair[0])){$preserveWrappers[$pair[0]]=$true}
+        if($hash -eq $manifest.Files.('payload\'+$pair[0]) -or ($pair[0] -eq 'dxgi.dll' -and $hash -eq $manifest.Files.'payload\windower\dxgi.dll')){$preserveWrappers[$pair[0]]=$true}
         elseif($pair[0] -eq 'd3d8.dll' -and $hash -in $knownD3d8){$preserveWrappers[$pair[0]]=$true}
         elseif($pair[0] -eq 'd3d8.dll' -and $hash -in $crashingD3d8){$replacedWrappers.Add('Existing d3d8.dll is dgVoodoo 2.87.2 (shipped by Clarity 1.2.x), which crashes on start-up on some RTX 50 PCs: Install replaces it with dgVoodoo 2.87.5 (backed up; Restore.cmd puts it back).')}
         else{
@@ -359,6 +359,7 @@ if($win){
         Write-Output "Windower profile $($pr.Label): $($pr.Width)x$($pr.Height), 3D drawn at $($pr.BgW)x$($pr.BgH); $what."
     }
     Write-Output "ReShade.ini depth filter: Install sets $($win.Profiles[0].BgW)x$($win.Profiles[0].BgH) to match the Windower 3D size (-DepthFilter is not used with Windower)."
+    Write-Output 'Windower: Install uses the Windower build of ReShade (dxgi.dll with its SetWindowsHookEx hooks off), so Windower keeps blocking console text and bound keys from the game.'
     foreach($n in $win.Off){Write-Output "Windower profile '$n': Clarity off. Install writes FFXI-Clarity-multibox\$(OffLauncherName $n); start that profile with it (its settings.xml values are left as they are)."}
 }
 if($win -and $win.Off.Count -and (ReadText (SafePath $root 'ReShade.ini')) -match '(?im)^\s*BasePath\s*='){Write-Output "WARNING: ReShade.ini sets [INSTALL] BasePath, which ReShade reads before RESHADE_BASE_PATH_OVERRIDE: the Clarity-off launchers will not switch anything off. Remove that BasePath line to use them."}
@@ -391,7 +392,13 @@ function ReportLightingPack {
 if($Action -eq 'Check'){ReportLightingPack;return}
 $changes=@{}
 $payload=Join-Path $PSScriptRoot 'payload'
-foreach($e in $manifest.Files.PSObject.Properties){if($e.Name.StartsWith('payload\')){$rel=$e.Name.Substring(8);if($preserveWrappers.ContainsKey($rel)){continue};$dest=SafePath $root $rel;if(!(Test-Path -LiteralPath $dest) -or (Hash $dest) -ne $e.Value){$changes[$rel]=@{Source=(Join-Path $PSScriptRoot $e.Name)}}}}
+# The game's ReShade: Windower installs get the build with ReShade's SetWindowsHookEx hooks off
+# (tools\Patch-ReShadeForWindower.ps1). With them on, ReShade sits in front of Windower's own SetWindowsHookEx hook,
+# Windower no longer sees that the game is the caller, FFXI's keyboard hook gets installed, and keys Windower
+# should block (console text, binds such as Ctrl+Space) reach the game. Either build is swapped for the other as needed.
+$rsEntry=$(if($win -and $manifest.Files.'payload\windower\dxgi.dll'){'payload\windower\dxgi.dll'}else{'payload\dxgi.dll'})
+$rsDest=SafePath $root 'dxgi.dll';if(!(Test-Path -LiteralPath $rsDest) -or (Hash $rsDest) -ne $manifest.Files.$rsEntry){$changes['dxgi.dll']=@{Source=(Join-Path $PSScriptRoot $rsEntry)}}
+foreach($e in $manifest.Files.PSObject.Properties){if($e.Name.StartsWith('payload\')){$rel=$e.Name.Substring(8);if($rel -eq 'dxgi.dll' -or $rel.StartsWith('windower\')){continue};if($preserveWrappers.ContainsKey($rel)){continue};$dest=SafePath $root $rel;if(!(Test-Path -LiteralPath $dest) -or (Hash $dest) -ne $e.Value){$changes[$rel]=@{Source=(Join-Path $PSScriptRoot $e.Name)}}}}
 # The feeder effect in an existing reshade-shaders\ must be the one built with the shipped add-on.
 if($staleFeed){$changes['reshade-shaders\Shaders\DLSS5_Feed.fx']=@{Source=(Join-Path $PSScriptRoot $feedEntry)}}
 foreach($n in $runtime.Keys){$rel='host64\'+$n;$dest=SafePath $root $rel;if(!(Test-Path -LiteralPath $dest) -or (Hash $dest) -ne (Hash $runtime[$n])){$changes[$rel]=@{Source=$runtime[$n]}}}
