@@ -468,7 +468,9 @@ $mb3 = WindowerFixture 'windower multibox three' "  <profile name=`"Main`">`r`n 
 & $setup -Action Install -Target $mb3.Loader -OffProfile 'Alt One, Alt:Two' | Out-Null
 Assert ((Test-Path -LiteralPath "$($mb3.Loader)\FFXI-Clarity-multibox\Start Alt One - Clarity off.cmd") -and (Get-Content -Raw -LiteralPath "$($mb3.Loader)\FFXI-Clarity-multibox\Start Alt_Two - Clarity off.cmd") -match '-p="Alt:Two"') 'multibox: comma-separated names, file-name characters replaced, real name kept'
 $chk = (& $setup -Action Check -Target $mb.Loader -OffProfile 'alts') -join "`n"
-Assert ($chk -match "NEEDED: -OffProfile `"alts`" is not a Windower profile that starts a game from .*Profiles there: 'Main', 'Alts'") 'multibox: an unknown profile name is refused and the real names listed'
+Assert ($chk -notmatch 'NEEDED' -and $chk -match "Windower profile 'Alts': Clarity off") 'multibox: profile names match without case, the launcher uses the real name'
+$chk = (& $setup -Action Check -Target $mb.Loader -OffProfile 'Alt') -join "`n"
+Assert ($chk -match "NEEDED: -OffProfile `"Alt`" is not a Windower profile that starts a game from .*Profiles there: 'Main', 'Alts'") 'multibox: an unknown profile name is refused and the real names listed'
 $chk = (& $setup -Action Check -Target $mb.Loader -OffProfile 'Main,Alts') -join "`n"
 Assert ($chk -match 'NEEDED: Every Windower profile that starts a game from .* is in -OffProfile') 'multibox: switching every profile off is refused'
 $chk = (& $setup -Action Check -Target $f -OffProfile 'Alts') -join "`n"
