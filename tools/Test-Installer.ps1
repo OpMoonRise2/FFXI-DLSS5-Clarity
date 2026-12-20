@@ -48,6 +48,7 @@ Assert ($rs -match 'FilterResolutionWidth=4096' -and $rs -match 'UseAspectRatioH
 Assert ($rs -notmatch '[A-Z]:\\') 'fresh: ReShade.ini has no absolute paths'
 Assert (($out -join "`n") -match 'Optional lighting pack not installed') 'fresh: missing lighting pack reported'
 Assert ((Get-Content -Raw "$f\dlss5-feed.cfg") -match '(?m)^host_window=1') 'fresh: helper window visible (host_window=1)'
+Assert ((Test-Path "$f\FFXI-Clarity-multibox\Run-ClarityOff.cmd") -and (Test-Path "$f\FFXI-Clarity-multibox\off\ReShade.ini")) 'fresh: multibox launchers installed'
 $bk = (Get-ChildItem $f -Directory -Filter 'FFXI-Clarity-backup-*').FullName
 & $setup -Action Restore -Target $f -Backup $bk | Out-Null
 Assert (!(Test-Path "$f\host64\winmm.dll")) 'fresh: restore removes added DLL'
@@ -322,9 +323,13 @@ $global:ClarityFakeGpus = @('NVIDIA GeForce RTX 4060')
 #     Another build is made by appending bytes to the tested one (still a valid x64 DLL, different hash).
 function OtherDlssNr($p) { Copy-Item (Join-Path $NvidiaDir 'nvngx_dlssnr.dll') $p -Force; $s = [IO.File]::Open($p, 'Append'); try { $s.Write([byte[]](7,7,7), 0, 3) } finally { $s.Dispose() } }
 $global:ClarityFakeGpus = @('NVIDIA GeForce RTX 4070 Ti')
-$t = Fixture 'dlssnr tested'
-$chk = (& $setup -Action Check -Target $t) -join "`n"
-Assert ($chk -match 'File prerequisites passed' -and $chk -notmatch 'nvngx_dlssnr') 'dlssnr tested build on RTX 40: passes, nothing to say'
+# The next two cases need the real tested nvngx_dlssnr.dll in -NvidiaDir (CI runs with stand-ins): skipped otherwise.
+$haveTestedDlssNr = (Hash (Join-Path $NvidiaDir 'nvngx_dlssnr.dll')) -eq '8270B350CD82DE5CE89806872CDD6B6A9249B80836B91BBEB3573470744CC206'
+if ($haveTestedDlssNr) {
+    $t = Fixture 'dlssnr tested'
+    $chk = (& $setup -Action Check -Target $t) -join "`n"
+    Assert ($chk -match 'File prerequisites passed' -and $chk -notmatch 'nvngx_dlssnr') 'dlssnr tested build on RTX 40: passes, nothing to say'
+} else { 'SKIP: dlssnr tested build on RTX 40 (-NvidiaDir has no tested nvngx_dlssnr.dll)' }
 $o = Fixture 'dlssnr original'; OtherDlssNr "$o\host64\nvngx_dlssnr.dll"; $global:ClarityFakeSignature = 'Valid'
 $chk = (& $setup -Action Check -Target $o) -join "`n"
 Assert ($chk -match "NEEDED: host64\\nvngx_dlssnr.dll is NVIDIA's original build.*RTX 4070 Ti.*DLAA only.*Dependencies\\.*Install.cmd -AllowDlaaOnly") 'dlssnr original on RTX 40: Check refuses, names the card, the fix and the override'
@@ -348,6 +353,7 @@ $chk = (& $setup -Action Check -Target $m) -join "`n"
 Assert ($chk -match 'File prerequisites passed' -and $chk -match 'not the tested build' -and $chk -notmatch 'NEEDED') 'dlssnr unknown build, signature cmdlet unavailable: passes with a note'
 # Dependencies\ wins over a different host64\ copy: the user follows the fix and Install replaces the bad one
 $global:ClarityFakeGpus = @('NVIDIA GeForce RTX 4070 Ti'); $global:ClarityFakeSignature = 'Valid'
+if (!$haveTestedDlssNr) { 'SKIP: Dependencies dlssnr replacement (-NvidiaDir has no tested nvngx_dlssnr.dll)' } else {
 $r = Fixture 'dlssnr replaced'; OtherDlssNr "$r\host64\nvngx_dlssnr.dll"; $bad = Hash "$r\host64\nvngx_dlssnr.dll"
 $deps = Join-Path $Package 'Dependencies'; $depFile = Join-Path $deps 'nvngx_dlssnr.dll'
 if (Test-Path -LiteralPath $depFile) { throw "The package under test already has $depFile; remove it first." }
@@ -362,6 +368,7 @@ try {
     & $setup -Action Restore -Target $r -Backup $bk | Out-Null
     Assert ((Hash "$r\host64\nvngx_dlssnr.dll") -eq $bad) 'Dependencies dlssnr: restore put the old copy back'
 } finally { Remove-Item -LiteralPath $depFile -Force }
+}
 $global:ClarityFakeGpus = @('NVIDIA GeForce RTX 4060'); $global:ClarityFakeSignature = 'HashMismatch'
 
 # Windower 4: the bootloader sits inside the Windower folder and a profile starts its loader. Windower's 3D size
@@ -385,8 +392,21 @@ Assert ($def.supersampling -eq '1.6' -and $def.bumpmapping -eq 'true' -and !$ret
 Assert ((Get-Content -Raw $wf.Settings) -match '^\uFEFF?<\?xml version="1.1"') 'windower: settings.xml keeps its own XML declaration'
 $rs = Get-Content -Raw "$($wf.Loader)\ReShade.ini"
 Assert ($rs -match 'FilterResolutionWidth=4096' -and $rs -match 'FilterResolutionHeight=2304') 'windower: depth filter follows the non-square 3D size'
+# Windower gets the ReShade build with its SetWindowsHookEx hooks off, so Windower keeps blocking keys from the game
+Assert ((Hash "$($wf.Loader)\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\windower\dxgi.dll')) -and (Hash (Join-Path $Package 'payload\windower\dxgi.dll')) -ne (Hash (Join-Path $Package 'payload\dxgi.dll'))) 'windower: Windower build of the game ReShade installed'
+Assert (!(Test-Path "$($wf.Loader)\windower")) 'windower: the Windower build is not also copied into a windower\ folder'
+Assert ((Hash "$ab\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\dxgi.dll'))) 'windower: a non-Windower install keeps the stock ReShade build'
 $chk = (& $setup -Action Check -Target $wf.Loader) -join "`n"
 Assert ($chk -match '3D drawn at 4096x2304; already set') 'windower: second Check reports nothing left to change'
+Assert ($chk -match 'Windower build of ReShade' -and $chk -notmatch 'dxgi.dll is ReShade .*not the tested build') 'windower: the Windower ReShade build counts as tested'
+# Upgrading from 1.3.3 on Windower: the stock build already there is swapped for the Windower one (backed up)
+$wu = WindowerFixture 'windower upgrade' "  <profile name=`"`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n"
+Copy-Item (Join-Path $Package 'payload\dxgi.dll') "$($wu.Loader)\dxgi.dll"
+& $setup -Action Install -Target $wu.Loader | Out-Null
+$bku = (Get-ChildItem $wu.Loader -Directory -Filter 'FFXI-Clarity-backup-*').FullName
+Assert ((Hash "$($wu.Loader)\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\windower\dxgi.dll'))) 'windower upgrade: stock ReShade swapped for the Windower build'
+& $setup -Action Restore -Target $wu.Loader -Backup $bku | Out-Null
+Assert ((Hash "$($wu.Loader)\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\dxgi.dll'))) 'windower upgrade: Restore puts the stock build back'
 $bk = (Get-ChildItem $wf.Loader -Directory -Filter 'FFXI-Clarity-backup-*').FullName
 Assert (Test-Path -LiteralPath "$bk\windower-settings.xml") 'windower: original settings.xml kept in the backup'
 & $setup -Action Restore -Target $wf.Loader -Backup $bk | Out-Null
@@ -432,6 +452,44 @@ try {
     Assert ($chk -notmatch 'Windower') 'windower retail: without -Windower nothing is assumed'
     Assert (Test-Path (Join-Path $root 'retail\FINAL FANTASY XI\d3d8.dll')) 'windower retail: dgVoodoo also in the game folder'
 } finally { $global:ClarityFakePolDir = $null }
+
+# Multiboxing (rally510, 2026-11/12): one folder, a high-resolution main profile and a low-resolution alt profile.
+# Without -OffProfile the two 3D sizes are refused; with it the alt profile is left alone and gets a Clarity-off launcher.
+$mb = WindowerFixture 'windower multibox' "  <profile name=`"Main`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n  <profile name=`"Alts`">`r`n    <width>1280</width>`r`n    <height>720</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n"
+$chk = (& $setup -Action Check -Target $mb.Loader) -join "`n"
+Assert ($chk -match 'NEEDED: Windower profiles starting from .* different 3D sizes') 'multibox: two sizes without -OffProfile are still refused'
+$chk = (& $setup -Action Check -Target $mb.Loader -OffProfile 'Alts') -join "`n"
+Assert ($chk -notmatch 'NEEDED' -and $chk -match "Windower profile 'Main': 2560x1440, 3D drawn at 4096x2304" -and $chk -match "Windower profile 'Alts': Clarity off\. Install writes FFXI-Clarity-multibox\\Start Alts - Clarity off\.cmd") 'multibox: -OffProfile Alts passes and names the launcher'
+& $setup -Action Install -Target $mb.Loader -OffProfile 'Alts' | Out-Null
+$x = WindowerXml $mb.Settings
+$main = $x.settings.profile | Where-Object { $_.name -eq 'Main' }; $alts = $x.settings.profile | Where-Object { $_.name -eq 'Alts' }
+Assert ($main.supersampling -eq '1.6' -and !$alts.supersampling -and !$alts.bumpmapping) 'multibox: settings.xml changed for the main profile only'
+Assert ((Get-Content -Raw "$($mb.Loader)\ReShade.ini") -match 'FilterResolutionWidth=4096' -and (Get-Content -Raw "$($mb.Loader)\ReShade.ini") -match 'FilterResolutionHeight=2304') 'multibox: depth filter follows the main profile'
+$launcher = "$($mb.Loader)\FFXI-Clarity-multibox\Start Alts - Clarity off.cmd"
+Assert ((Test-Path -LiteralPath $launcher) -and (Get-Content -Raw -LiteralPath $launcher) -match ('call "%~dp0Run-ClarityOff\.cmd" "' + [regex]::Escape("$($mb.Windower)\Windower.exe") + '" -p="Alts"')) 'multibox: launcher starts Windower.exe with -p="Alts" through Run-ClarityOff.cmd'
+$off = "$($mb.Loader)\FFXI-Clarity-multibox"
+$runOff = Get-Content -Raw "$off\Run-ClarityOff.cmd"
+Assert ($runOff -match 'set "RESHADE_BASE_PATH_OVERRIDE=%~dp0off"' -and $runOff -match 'RESHADE_DISABLE_NETWORK_HOOK=1' -and $runOff.Contains("`r`n")) 'multibox: Run-ClarityOff.cmd points ReShade at off\ (CRLF)'
+Assert ((Get-Content -Raw "$off\off\ReShade.ini") -match '(?m)^PresetPath=\.\\Off\.ini' -and (Get-Content -Raw "$off\off\Off.ini") -match '(?m)^Techniques=\r?$') 'multibox: off\ holds an empty preset'
+Assert (!(Get-ChildItem "$off\off" -File | Where-Object { $_.Extension -in '.addon32','.addon','.fx','.fxh' })) 'multibox: off\ holds no add-ons or shaders'
+Assert ((Get-Content -Raw "$($mb.Loader)\ReShade.ini") -notmatch 'BasePath') 'multibox: the main ReShade.ini has no BasePath that would win over the override'
+$bk = (Get-ChildItem $mb.Loader -Directory -Filter 'FFXI-Clarity-backup-*').FullName
+& $setup -Action Restore -Target $mb.Loader -Backup $bk | Out-Null
+Assert (!(Test-Path -LiteralPath $launcher) -and !(Test-Path "$off\Run-ClarityOff.cmd") -and !((WindowerXml $mb.Settings).settings.profile | Where-Object { $_.name -eq 'Main' }).supersampling) 'multibox: restore removes the launchers and puts settings.xml back'
+# Comma-separated through Install.cmd's single -File argument, and the refusals
+$mb3 = WindowerFixture 'windower multibox three' "  <profile name=`"Main`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n  <profile name=`"Alt One`">`r`n    <width>1280</width>`r`n    <height>720</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n  <profile name=`"Alt:Two`">`r`n    <width>1024</width>`r`n    <height>768</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n"
+& $setup -Action Install -Target $mb3.Loader -OffProfile 'Alt One, Alt:Two' | Out-Null
+Assert ((Test-Path -LiteralPath "$($mb3.Loader)\FFXI-Clarity-multibox\Start Alt One - Clarity off.cmd") -and (Get-Content -Raw -LiteralPath "$($mb3.Loader)\FFXI-Clarity-multibox\Start Alt_Two - Clarity off.cmd") -match '-p="Alt:Two"') 'multibox: comma-separated names, file-name characters replaced, real name kept'
+$chk = (& $setup -Action Check -Target $mb.Loader -OffProfile 'alts') -join "`n"
+Assert ($chk -notmatch 'NEEDED' -and $chk -match "Windower profile 'Alts': Clarity off") 'multibox: profile names match without case, the launcher uses the real name'
+$chk = (& $setup -Action Check -Target $mb.Loader -OffProfile 'Alt') -join "`n"
+Assert ($chk -match "NEEDED: -OffProfile `"Alt`" is not a Windower profile that starts a game from .*Profiles there: 'Main', 'Alts'") 'multibox: an unknown profile name is refused and the real names listed'
+$chk = (& $setup -Action Check -Target $mb.Loader -OffProfile 'Main,Alts') -join "`n"
+Assert ($chk -match 'NEEDED: Every Windower profile that starts a game from .* is in -OffProfile') 'multibox: switching every profile off is refused'
+$chk = (& $setup -Action Check -Target $f -OffProfile 'Alts') -join "`n"
+Assert ($chk -match 'NEEDED: -OffProfile names Windower profiles, but no Windower folder was found') 'multibox: -OffProfile without Windower is refused'
+$refused = $false; try { & $setup -Action Install -Target $mb.Loader -OffProfile 'Nope' | Out-Null } catch { $refused = $true }
+Assert ($refused -and !(Test-Path "$($mb.Loader)\FFXI-Clarity-multibox\Start Nope - Clarity off.cmd")) 'multibox: a refused -OffProfile writes nothing'
 
 # Retail PlayOnline / Steam without a loader (played on Steam retail 2026-10-22). pol.exe runs the game, but FFXiMain.dll
 # resolves d3d8.dll in the FINAL FANTASY XI folder: dgVoodoo and its config must be there too, and a DirectDraw
