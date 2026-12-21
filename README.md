@@ -102,6 +102,25 @@ dgVoodoo's licence only allows shipping it with a mod for a particular game. For
 
 Something not working? Run `CollectLogs.cmd` and see [Reporting a problem](#reporting-a-problem).
 
+### Optional: Clarity Setup (graphical installer)
+
+Prefer clicking to command lines? Download `FFXI-DLSS5-Clarity-<version>-Setup.zip` instead, extract it anywhere
+(for example your Downloads folder) and run **Clarity Setup.exe**. It installs the same files with the same
+backups as `Install.cmd`; the zip above stays the reference package.
+
+- Click your launcher: **Retail**, **Ashita**, **Windower** or **VanaCore**. Setup finds your installations and
+  saved profiles itself. If it finds several, pick the server or profile you play and click **Install selected**.
+  If yours is somewhere unusual, use **Scan folder** on its folder first.
+- Missing NVIDIA DLLs: Setup looks in your other Clarity installs and your Downloads folder, then downloads the
+  tested files for your RTX generation (NVIDIA's DLSS 310.9.1 and the neural runtime) and checks their SHA-256
+  before using them. Nothing is installed if a hash does not match.
+- **Options**: single account or multibox, optional desktop shortcuts (ON or OFF, each one asked first),
+  importing the two NVIDIA files yourself, and **Restore** for any backup it finds.
+- Setup does not create desktop shortcuts unless you ask in Options > Shortcuts.
+
+OFF shortcuts start the game through `FFXI-Clarity-multibox\ClarityOff.exe`, which Setup installs in the game
+folder. Close the game before installing. Setup needs Windows PowerShell 5.1, which every Windows 10 and 11 PC has.
+
 ## Shortcuts
 
 Where you press a key matters: the game window and the "DLSS 5 Feed host" helper window are two programs.
@@ -243,7 +262,14 @@ Install.cmd -Windower "C:\Windower4" -OffProfile "Alts"
   With Clarity off, the alt profile can go back to supersampling 1 in the Windower launcher.
 
 The launcher it writes runs `Windower.exe -p="Alts"`, which starts that profile without showing the launcher.
-Per-character settings in your own init script keep working: this only decides what ReShade loads.
+Start the same Alts shortcut once for each secondary account. Windows may ask for administrator
+access before the shortcut sets the ReShade environment for its child. Starting Alts directly
+from Windower skips this step. Main keeps its settings when focus changes. The shortcut leaves
+your per-character init scripts and window positions alone. This is a launch-time choice.
+Existing windows must be relaunched for a new profile selection to take effect.
+
+To verify isolation, check for exactly one feed host owned by Main and the alt logs
+in the off folder. A softer picture on its own cannot confirm the helper stayed off.
 
 **Other launchers (Ashita, xiloader, PlayOnline).** Put `Run-ClarityOff.cmd` in front of the command that
 starts the window, for example in a shortcut:

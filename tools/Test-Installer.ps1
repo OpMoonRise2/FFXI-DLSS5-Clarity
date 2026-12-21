@@ -466,7 +466,10 @@ $main = $x.settings.profile | Where-Object { $_.name -eq 'Main' }; $alts = $x.se
 Assert ($main.supersampling -eq '1.6' -and !$alts.supersampling -and !$alts.bumpmapping) 'multibox: settings.xml changed for the main profile only'
 Assert ((Get-Content -Raw "$($mb.Loader)\ReShade.ini") -match 'FilterResolutionWidth=4096' -and (Get-Content -Raw "$($mb.Loader)\ReShade.ini") -match 'FilterResolutionHeight=2304') 'multibox: depth filter follows the main profile'
 $launcher = "$($mb.Loader)\FFXI-Clarity-multibox\Start Alts - Clarity off.cmd"
-Assert ((Test-Path -LiteralPath $launcher) -and (Get-Content -Raw -LiteralPath $launcher) -match ('call "%~dp0Run-ClarityOff\.cmd" "' + [regex]::Escape("$($mb.Windower)\Windower.exe") + '" -p="Alts"')) 'multibox: launcher starts Windower.exe with -p="Alts" through Run-ClarityOff.cmd'
+Assert ((Test-Path -LiteralPath $launcher) -and (Get-Content -Raw -LiteralPath $launcher) -match ('"%~dp0Run-ClarityOff\.cmd" "' + [regex]::Escape("$($mb.Windower)\Windower.exe") + '" -p="Alts"')) 'multibox: launcher starts Windower.exe with -p="Alts" through Run-ClarityOff.cmd'
+$entry = Get-Content -Raw -LiteralPath $launcher
+Assert ($entry.Contains('-Verb RunAs') -and $entry.IndexOf('-Verb RunAs') -lt $entry.IndexOf('Run-ClarityOff.cmd') -and $entry.Contains('IsInRole')) 'multibox: elevation precedes the profile-local environment'
+Assert ($entry.Contains('if not exist "%~dp0off\ReShade.ini" exit /b 2') -and $entry.Contains('if not exist "%~dp0off\Off.ini" exit /b 2')) 'multibox: fail closed for a missing off configuration'
 $off = "$($mb.Loader)\FFXI-Clarity-multibox"
 $runOff = Get-Content -Raw "$off\Run-ClarityOff.cmd"
 Assert ($runOff -match 'set "RESHADE_BASE_PATH_OVERRIDE=%~dp0off"' -and $runOff -match 'RESHADE_DISABLE_NETWORK_HOOK=1' -and $runOff.Contains("`r`n")) 'multibox: Run-ClarityOff.cmd points ReShade at off\ (CRLF)'

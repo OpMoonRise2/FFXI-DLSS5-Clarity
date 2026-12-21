@@ -1,0 +1,56 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Security.Principal;
+using System.Windows.Forms;
+
+class Clarity {
+    static string Quote(string s) {
+        if (s.IndexOfAny(new [] {'"', '\r', '\n'}) >= 0) throw new ArgumentException("Invalid profile or path.");
+        return "\"" + s + "\"";
+    }
+    [STAThread]
+    static int Main(string[] a) {
+        try {
+            string home = AppDomain.CurrentDomain.BaseDirectory;
+            if (a.Length == 0) {
+                string ui = Path.Combine(home,"ClaritySetup.ps1");
+                if (!File.Exists(ui)) throw new IOException("Extract the complete Clarity package first.");
+                var ps = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
+                    "-NoProfile -STA -ExecutionPolicy Bypass -File " + Quote(ui));
+                ps.UseShellExecute=false;
+                ps.CreateNoWindow=true;
+                // Started from PowerShell 7, the inherited PSModulePath makes Windows PowerShell load the 7.x
+                // Utility module, which fails, and Get-FileHash disappears. Let 5.1 build its own path.
+                ps.EnvironmentVariables.Remove("PSModulePath");
+                using(var p=Process.Start(ps)) {
+                    p.WaitForExit();
+                    if(p.ExitCode!=0) throw new Exception("Setup could not start. Check Windows PowerShell and extract the entire package.");
+                }
+                return 0;
+            }
+            if (a.Length!=3 || a[0]!="--off" || !File.Exists(a[1])) throw new ArgumentException("Missing launcher. Recreate this shortcut in Clarity Setup.");
+            string exe=Path.GetFullPath(a[1]), profile=a[2], off=Path.Combine(home,"off");
+            if(!File.Exists(Path.Combine(off,"ReShade.ini")) || !File.Exists(Path.Combine(off,"Off.ini")))
+                throw new IOException("Missing off configuration. Repair Clarity before launching.");
+            bool wind=Path.GetFileName(exe).Equals("Windower.exe",StringComparison.OrdinalIgnoreCase);
+            if(wind && !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)) {
+                Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--off "+Quote(exe)+" "+Quote(profile)){UseShellExecute=true,Verb="runas"});
+                return 0;
+            }
+            var start=new ProcessStartInfo(exe,profile.Length==0?"":(wind?"-p=":"")+Quote(profile));
+            if(!Path.GetExtension(exe).Equals(".exe",StringComparison.OrdinalIgnoreCase)) {
+                if(profile.Length!=0 || exe.Contains("%") || !(exe.EndsWith(".bat",StringComparison.OrdinalIgnoreCase)||exe.EndsWith(".cmd",StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("Unsupported launcher.");
+                start.FileName=Path.Combine(Environment.SystemDirectory,"cmd.exe");
+                start.Arguments="/d /v:off /s /c \""+Quote(exe)+"\"";
+            }
+            start.WorkingDirectory=Path.GetDirectoryName(exe);
+            start.UseShellExecute=false;
+            start.EnvironmentVariables["RESHADE_BASE_PATH_OVERRIDE"]=off;
+            start.EnvironmentVariables["RESHADE_DISABLE_NETWORK_HOOK"]="1";
+            start.EnvironmentVariables["RESHADE_DISABLE_INPUT_HOOK"]="1";
+            Process.Start(start);
+            return 0;
+        } catch(Exception e) { MessageBox.Show(e.Message,"Clarity",MessageBoxButtons.OK,MessageBoxIcon.Error); return 1; }
+    }
+}
