@@ -371,6 +371,18 @@ try {
 }
 $global:ClarityFakeGpus = @('NVIDIA GeForce RTX 4060'); $global:ClarityFakeSignature = 'HashMismatch'
 
+# The same manifest preflight runs for Retail and other launchers. A missing
+# package file must stop it with an actionable message before any install.
+$partial=Join-Path $root 'partial package'
+$null=New-Item -ItemType Directory -Path $partial
+Copy-Item -LiteralPath $setup -Destination $partial
+@{Version='test';Files=@{'Clarity Setup.exe'='missing'}}|ConvertTo-Json|Set-Content "$partial\manifest.json"
+$target=New-Item -ItemType Directory -Path "$root\empty-target"
+$blocked=$false
+try { & "$partial\Setup.ps1" -Action Install -Target $target.FullName | Out-Null }
+catch { if($_.Exception.Message -notmatch 'Missing file .*Clarity Setup.exe.*Protection history'){throw};$blocked=$true }
+Assert ($blocked -and !(Get-ChildItem $target.FullName -Force)) 'Missing executable named before any target writes'
+
 # Windower 4: the bootloader sits inside the Windower folder and a profile starts its loader. Windower's 3D size
 # is window size x supersampling; the installer must make it differ from the window and lock the depth filter to it.
 function WindowerFixture($n, $profileXml) {
@@ -383,6 +395,15 @@ function WindowerFixture($n, $profileXml) {
 }
 function WindowerXml($p) { [xml]((Get-Content -Raw $p) -replace '^\uFEFF?<\?xml[^>]*\?>', '') }
 $wf = WindowerFixture 'windower basic' "  <profile name=`"`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <args>--server 127.0.0.1 --user u --pass p</args>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n  <profile name=`"retail`">`r`n    <width>1920</width>`r`n    <height>1080</height>`r`n  </profile>`r`n"
+if(!(Test-Path -LiteralPath "$Package\payload\windower\dxgi.dll")){
+    $before=Hash $wf.Settings
+    foreach($action in 'Check','Install'){
+        $refused=$false
+        try { & $setup -Action $action -Target $wf.Loader | Out-Null }
+        catch { if($_.Exception.Message -notmatch 'Windower installation is paused'){throw}; $refused=$true }
+        Assert ($refused -and (Hash $wf.Settings) -eq $before -and !(Test-Path "$($wf.Loader)\dxgi.dll")) "Windower $action refused without writes"
+    }
+}else{
 $chk = (& $setup -Action Check -Target $wf.Loader) -join "`n"
 Assert ($chk -match 'Windower profile \(default\): 2560x1440, 3D drawn at 4096x2304; Install sets supersampling=1.6, bumpmapping=true' -and $chk -notmatch 'retail') 'windower: found from the parent folder, only the profile starting this loader'
 & $setup -Action Install -Target $wf.Loader | Out-Null
@@ -509,6 +530,7 @@ Assert ($chk -match 'NEEDED: -OffProfile names Windower profiles, but no Windowe
 $refused = $false; try { & $setup -Action Install -Target $mb.Loader -OffProfile 'Nope' | Out-Null } catch { $refused = $true }
 Assert ($refused -and !(Test-Path "$($mb.Loader)\FFXI-Clarity-multibox\Start Nope - Clarity off.cmd")) 'multibox: a refused -OffProfile writes nothing'
 
+}
 # Retail PlayOnline / Steam without a loader (played on Steam retail 2026-10-22). pol.exe runs the game, but FFXiMain.dll
 # resolves d3d8.dll in the FINAL FANTASY XI folder: dgVoodoo and its config must be there too, and a DirectDraw
 # wrapper beside pol.exe (ReShade in the PlayOnline menus, crash at the hand-over) is refused.

@@ -17,9 +17,9 @@ class Clarity {
                 string ui = Path.Combine(home,"ClaritySetup.ps1");
                 if (!File.Exists(ui)) throw new IOException("Extract the complete Clarity package first.");
                 var ps = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
-                    "-NoProfile -STA -ExecutionPolicy Bypass -File " + Quote(ui));
+                    "-NoProfile -STA -ExecutionPolicy AllSigned -File " + Quote(ui));
                 ps.UseShellExecute=false;
-                ps.CreateNoWindow=true;
+                ps.CreateNoWindow=false; // Let Windows show publisher trust prompts.
                 // Started from PowerShell 7, the inherited PSModulePath makes Windows PowerShell load the 7.x
                 // Utility module, which fails, and Get-FileHash disappears. Let 5.1 build its own path.
                 ps.EnvironmentVariables.Remove("PSModulePath");

@@ -2,7 +2,23 @@
 param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile, [string]$LocalRuntimeFolder, [AllowEmptyString()][string]$MainProfile)
 $ErrorActionPreference='Stop'
 if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent($PSScriptRoot).FullName }
-function Hash([string]$p) { $s=[IO.File]::OpenRead($p); $h=[Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($h.ComputeHash($s))).Replace('-','') } finally { $s.Dispose(); $h.Dispose() } }
+function Hash([string]$p) {
+    try {
+        $stream=[IO.File]::OpenRead($p)
+        try {
+            $sha=[Security.Cryptography.SHA256]::Create()
+            try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+            finally { $sha.Dispose() }
+        } finally { $stream.Dispose() }
+    } catch {
+        $code=$_.Exception.GetBaseException().HResult -band 65535
+        if($code -in 225,226){
+            throw "Windows security blocked or removed '$p'. Stop installation and review Windows Security > Protection history. Leave protection enabled and do not restore the file."
+        }
+        if($code -in 2,3){throw "Missing file '$p'. Check Protection history before downloading a replacement from the official release page."}
+        throw
+    }
+}
 function WriteText($p,$s) { [void][IO.Directory]::CreateDirectory((Split-Path $p -Parent)); [IO.File]::WriteAllText($p,$s,[Text.UTF8Encoding]::new($false)) }
 function ReadText($p) { if(Test-Path -LiteralPath $p){[IO.File]::ReadAllText($p)}else{''} }
 function IsX64($p) {
@@ -360,6 +376,13 @@ if($retail){
 }
 Write-Output "FFXI Clarity portable preflight: $root"
 if($gpuNote){Write-Output "WARNING: $gpuNote"}
+# A retail relaunch without -Windower must not silently replace an existing Windower installation.
+$existingDxgi=SafePath $root 'dxgi.dll'
+if(!$manifest.Files.'payload\windower\dxgi.dll' -and
+    ($Windower -or ((Test-Path -LiteralPath $existingDxgi) -and
+    (Hash $existingDxgi) -eq '569CD526A593B58240EC38C2184FC3D4B6BB5DD7F7C0E04D449735B100650871'))){
+    throw 'Windower installation is paused pending security review. No files were installed. Do not restore quarantined files.'
+}
 if($problems.Count){$problems | ForEach-Object {Write-Output "NEEDED: $_"};Write-Output 'Nothing was changed. Fix the NEEDED lines above and run Check.cmd again.';if($Action -eq 'Install'){throw 'No installation files changed.'};return}
 $replacedWrappers | ForEach-Object {Write-Output $_}
 $runtimeNotes | ForEach-Object {Write-Output $_}
@@ -369,7 +392,7 @@ $runtimeNotes | ForEach-Object {Write-Output $_}
 $rsHere=SafePath $root 'dxgi.dll'
 $keepWindowerBuild=(!$win -and $manifest.Files.'payload\windower\dxgi.dll' -and (Test-Path -LiteralPath $rsHere) -and (Hash $rsHere) -eq $manifest.Files.'payload\windower\dxgi.dll')
 if($keepWindowerBuild){Write-Output 'Windower: the Windower build of ReShade is already installed here, so Install keeps it (Windower keeps blocking console text and bound keys). Pass -Windower "<your Windower folder>" to also update the settings.xml in your Windower folder.'}
-elseif(!$win -and $retail){Write-Output 'Windower on retail: pass -Windower "<your Windower folder>" (for example Install.cmd -Windower "C:\Windower4"). Only then does Install use the Windower build of ReShade, which stops Windower console text and key binds from leaking into the game.'}
+elseif(!$win -and $retail -and $manifest.Files.'payload\windower\dxgi.dll'){Write-Output 'Windower on retail: pass -Windower "<your Windower folder>" (for example Install.cmd -Windower "C:\Windower4"). Only then does Install use the Windower build of ReShade, which stops Windower console text and key binds from leaking into the game.'}
 if($win){
     foreach($pr in $win.Profiles){
         $what=$(if($pr.Set.Count){'Install sets '+(($pr.Set | ForEach-Object {"$($_.Element)=$($_.After)"}) -join ', ')+' (Restore.cmd puts them back)'}else{'already set'})

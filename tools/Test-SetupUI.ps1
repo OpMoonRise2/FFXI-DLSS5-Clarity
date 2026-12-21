@@ -37,9 +37,19 @@ try {
     '<settings><profile name=""><executable>xiloader.exe</executable><width>1280</width><height>720</height></profile></settings>' | Set-Content "$testRoot\settings.xml"
     Select-Client "$testRoot\Windower.exe"
     if($on.SelectedIndex -ne 0 -or $game.Text -ne "$testRoot\xiloader.exe"){throw 'Default profile detection failed'}
-    Run-Setup Check
-    if($log.Text -notmatch 'FFXI Clarity portable preflight'){throw $log.Text}
-    'PASS default profile and preflight'
+    if(Test-Path -LiteralPath "$Package\payload\windower\dxgi.dll"){
+        Run-Setup Check
+        if($log.Text -notmatch 'FFXI Clarity portable preflight'){throw $log.Text}
+        'PASS default profile and preflight'
+    }else{
+        $blocked=$false
+        try{Run-Setup Check}catch{
+            if($_.Exception.Message -notmatch 'Windower installation is paused'){throw}
+            $blocked=$true
+        }
+        if(!$blocked){throw 'Windower preflight accepted an unsupported package'}
+        'PASS default profile detected and unsupported installation stopped'
+    }
     # Multibox: after installing on Main, Setup offers one OFF desktop shortcut per other profile on the same game.
     '<settings><profile name="Main"><executable>xiloader.exe</executable></profile><profile name="Alts"><executable>xiloader.exe</executable></profile><profile name="Healer"><executable>xiloader.exe</executable></profile><profile name="Elsewhere"><executable>other\xiloader.exe</executable></profile></settings>' | Set-Content "$testRoot\settings.xml"
     $script:desktopFolder="$testRoot\desk"
