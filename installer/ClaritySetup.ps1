@@ -333,6 +333,7 @@ Add-Art Elvaan 239 165
 Add-Art Tarutaru 412 165
 Add-Art Hume 585 165
 $form.ClientSize=New-Object Drawing.Size(760,275)
+if((Split-Path $PSScriptRoot -Leaf) -like '*-TEST-ONLY'){$form.Text+=' | LOCAL TEST'}
 if(!$TestOnly){[void]$form.ShowDialog()}
 
 

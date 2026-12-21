@@ -101,7 +101,7 @@ $notices = 'OptiScaler-GPL.txt','Feeder-MIT.txt','dlss5-bridge-MIT.txt','MinHook
            'REST-LICENSE.txt','VORT-MIT.txt','RenoDX_ATTRIBUTION.txt','dgVoodoo-readme.html'
 foreach ($n in $notices) { if (!(Test-Path -LiteralPath (Join-Path $out "licenses\$n"))) { throw "Licence guard: licenses\$n is missing from the release." } }
 
-& "$PSScriptRoot\Build-Setup.ps1" -OutputFolder $out
+& "$PSScriptRoot\Build-Setup.ps1" -OutputFolder $out -TestOnly:$TestOnly
 if(!$TestOnly){
     & "$PSScriptRoot\Sign-Installer.ps1" -Folder $out -Metadata $SigningMetadata -Library $SigningLibrary -Publisher $Publisher
 }

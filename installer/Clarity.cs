@@ -17,7 +17,11 @@ class Clarity {
                 string ui = Path.Combine(home,"ClaritySetup.ps1");
                 if (!File.Exists(ui)) throw new IOException("Extract the complete Clarity package first.");
                 var ps = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
+    #if LOCAL_TEST
+                    "-NoProfile -STA -File " + Quote(ui));
+#else
                     "-NoProfile -STA -ExecutionPolicy AllSigned -File " + Quote(ui));
+#endif
                 ps.UseShellExecute=false;
                 ps.CreateNoWindow=false; // Let Windows show publisher trust prompts.
                 // Started from PowerShell 7, the inherited PSModulePath makes Windows PowerShell load the 7.x
@@ -25,7 +29,7 @@ class Clarity {
                 ps.EnvironmentVariables.Remove("PSModulePath");
                 using(var p=Process.Start(ps)) {
                     p.WaitForExit();
-                    if(p.ExitCode!=0) throw new Exception("Setup could not start. Check Windows PowerShell and extract the entire package.");
+                    if(p.ExitCode!=0) throw new Exception("Windows PowerShell stopped before Setup finished (exit code " + p.ExitCode + "). Check the PowerShell error and package signatures. Leave Windows security settings enabled.");
                 }
                 return 0;
             }
