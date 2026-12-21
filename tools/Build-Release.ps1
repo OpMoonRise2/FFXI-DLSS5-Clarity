@@ -96,6 +96,7 @@ $notices = 'OptiScaler-GPL.txt','Feeder-MIT.txt','dlss5-bridge-MIT.txt','MinHook
            'REST-LICENSE.txt','VORT-MIT.txt','RenoDX_ATTRIBUTION.txt','dgVoodoo-readme.html'
 foreach ($n in $notices) { if (!(Test-Path -LiteralPath (Join-Path $out "licenses\$n"))) { throw "Licence guard: licenses\$n is missing from the release." } }
 
+& "$PSScriptRoot\Build-Setup.ps1" -OutputFolder $out
 $hashes = @{}
 Get-ChildItem $out -Recurse -File | ForEach-Object { $hashes[$_.FullName.Substring($out.Length + 1)] = Hash $_.FullName }
 @{ Version = $Version; ForkCommit = $ForkCommit; Files = $hashes } | ConvertTo-Json -Depth 4 |

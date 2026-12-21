@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile)
+param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile, [string]$LocalRuntimeFolder, [AllowEmptyString()][string]$MainProfile)
 $ErrorActionPreference='Stop'
 if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent($PSScriptRoot).FullName }
 function Hash([string]$p) { $s=[IO.File]::OpenRead($p); $h=[Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($h.ComputeHash($s))).Replace('-','') } finally { $s.Dispose(); $h.Dispose() } }
@@ -139,6 +139,15 @@ $runtime=@{};$runtimeNotes=[Collections.Generic.List[string]]::new()
 # Before 1.2.5 host64\ always won, and a corrected DLL put in Dependencies\ was silently ignored.
 foreach($name in @('nvngx_dlss.dll','nvngx_dlssnr.dll')){
     $installed=SafePath $root ('host64\'+$name);$supplied=Join-Path $PSScriptRoot ('Dependencies\'+$name)
+    if($LocalRuntimeFolder -and !(Test-Path -LiteralPath $installed) -and !(Test-Path -LiteralPath $supplied)){
+        $candidate=Join-Path $LocalRuntimeFolder $name
+        $expected=if($name -eq 'nvngx_dlss.dll'){'3975567B8943C53ACCE397F2B72380092F84F162D00B0D2C7D08A1025C563983'}else{'8270B350CD82DE5CE89806872CDD6B6A9249B80836B91BBEB3573470744CC206'}
+        if($name -eq 'nvngx_dlssnr.dll' -and ($gpus -match 'GeForce RTX 50\d0|Blackwell')){$expected=@($expected,'E16BCF15E16E13F527491CDF7845B2FE6521A738D8F7C9C721866A8496E1FC8E')}
+        if((Test-Path -LiteralPath $candidate -PathType Leaf) -and (Hash $candidate) -in @($expected)){
+            $supplied=$candidate
+            $runtimeNotes.Add("Using the tested local copy of $name from $LocalRuntimeFolder")
+        }
+    }
     if(Test-Path -LiteralPath $supplied){
         $runtime[$name]=$supplied
         if((Test-Path -LiteralPath $installed) -and (Hash $installed) -ne (Hash $supplied)){$runtimeNotes.Add("Dependencies\$name differs from host64\$name`: Install replaces it with the one in Dependencies\ (backed up; Restore.cmd puts it back).")}
@@ -269,9 +278,10 @@ if($Windower){
                 $exe=$node.SelectSingleNode('executable');$exe=$(if($exe -and $exe.InnerText.Trim()){$exe.InnerText.Trim()}else{'pol.exe'})
                 $full=WindowerExe $exe $winDir;$started+=$full
                 if($full.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase)){
-                    if($offNames -contains $node.GetAttribute('name')){$offStarts+=$node.GetAttribute('name')}else{$winProfiles+=$node}
+                    if($offNames -contains $node.GetAttribute('name')){$offStarts+=$node.GetAttribute('name')}elseif(!$PSBoundParameters.ContainsKey('MainProfile') -or $node.GetAttribute('name') -eq $MainProfile){$winProfiles+=$node}
                 }
             }
+            if($PSBoundParameters.ContainsKey('MainProfile') -and $winProfiles.Count -ne 1){$problems.Add('Choose exactly one matching Windower main profile.')}
             foreach($n in $offNames){
                 if($n -match '["%^!]'){$problems.Add("-OffProfile `"$n`": a profile name with a double quote, % ^ or ! cannot be started from a .cmd file. Rename the profile in the Windower launcher, then run Check.cmd again.")}
                 elseif($offStarts -notcontains $n){$problems.Add("-OffProfile `"$n`" is not a Windower profile that starts a game from $root. Profiles there: $((@($winXml.Doc.SelectNodes('/settings/profile') | ForEach-Object {$_.GetAttribute('name')} | Where-Object {$_}) | ForEach-Object {"'$_'"}) -join ', '). Names must match exactly.")}
@@ -464,12 +474,30 @@ if($win){
     $rs=SetIni $rs 'DEPTH' 'UseAspectRatioHeuristics' '4'
 }
 $changes['ReShade.ini']=@{Text=$rs}
-# One launcher per -OffProfile profile. Run-ClarityOff.cmd (payload) sets ReShade's base path to its off\ folder, then
-# starts Windower with that profile; the Windower launcher hands its environment to pol.exe / the loader.
+function New-OffLauncher([string]$exe,[string]$profile) {
+    # Windower requires elevation. Set the per-process overrides only on the far side of UAC.
+    if ($exe -match '[%"\r\n]' -or $profile -match '[%"\r\n]') {throw 'Invalid batch launcher path or profile.'}
+    $template=@'
+@echo off
+setlocal DisableDelayedExpansion
+set "CLARITY_ENTRY=%~f0"
+set "CLARITY_STAGE=%~1"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $id=[Security.Principal.WindowsIdentity]::GetCurrent(); if ([Security.Principal.WindowsPrincipal]::new($id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {exit 0}; if ($env:CLARITY_STAGE -eq 'elevated') {exit 1}; Start-Process -FilePath $env:CLARITY_ENTRY -ArgumentList 'elevated' -Verb RunAs; exit 42"
+if "%errorlevel%"=="42" exit /b 0
+if not "%errorlevel%"=="0" exit /b 1
+if not exist "%~dp0off\ReShade.ini" exit /b 2
+if not exist "%~dp0off\Off.ini" exit /b 2
+if not exist "%~dp0Run-ClarityOff.cmd" exit /b 2
+if not exist "{0}" exit /b 2
+"%~dp0Run-ClarityOff.cmd" "{0}" -p="{1}"
+'@
+    return (($template.Replace('{1}',$profile).Replace('{0}',$exe) -replace '\r?\n',"`r`n") + "`r`n")
+}
+
 if($win){
     foreach($n in $win.Off){
         $exe=Join-Path $win.Dir 'Windower.exe'
-        $changes["FFXI-Clarity-multibox\$(OffLauncherName $n)"]=@{Text=("@echo off`r`nrem Written by FFXI-DLSS5-Clarity Install.cmd -OffProfile: starts Windower profile `"$n`" with Clarity off for its game window.`r`nrem Your other profiles keep Clarity on. Run Install.cmd again to rewrite this file; Restore.cmd removes it.`r`ncall `"%~dp0Run-ClarityOff.cmd`" `"$exe`" -p=`"$n`"`r`n")}
+        $changes["FFXI-Clarity-multibox\$(OffLauncherName $n)"]=@{Text=(New-OffLauncher $exe $n)}
     }
 }
 if($dgFixed){$changes['dgVoodoo.conf']=@{Text=$dgFixed}}
