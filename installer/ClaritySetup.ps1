@@ -5,21 +5,10 @@ $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Runtime.ps1"
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
-function Get-Choices($file){
-    $dir=Split-Path $file
-    switch([IO.Path]::GetFileName($file)){
-        'Windower.exe' {
-            $xml=New-Object Xml.XmlDocument
-            $xml.XmlResolver=$null
-            $xml.Load("$dir\settings.xml")
-            foreach($node in $xml.SelectNodes('/settings/profile')){$node.GetAttribute('name')}
-        }
-        'Ashita-cli.exe' {Get-ChildItem -LiteralPath "$dir\config\boot" -File -Filter *.ini | ForEach-Object Name}
-        default {''}
-    }
-}
+# Get-Choices (the saved profiles of a launcher) is in Detection.ps1.
 function New-GameLink($folder,$root,$file,$profile,$disabled,$label,[switch]$NoReplace){
     $name=[IO.Path]::GetFileNameWithoutExtension($file)
+    if($name -eq 'VanaCore' -and $profile){throw 'VanaCore profiles start from your launcher (for example the CatsEyeXI launcher), which logs in for them. Setup cannot make a shortcut for one.'}
     $mode=if($disabled){'OFF'}else{'ON'}
     $link=Join-Path $folder (("Clarity $label - $name - $mode" -replace '[\\/:*?"<>|]','_')+'.lnk')
     
@@ -54,11 +43,13 @@ function Test-OffBlocked($root){
 }
 function Get-OtherProfiles($main){
     foreach($p in $profiles){
+        if($client.Text -like '*\VanaCore.exe'){return}
         if($p -eq $main -or ($client.Text -like '*\Ashita-cli.exe' -and $p -match '^example([.-]|$)')){continue}
         try{if((Resolve-Game $client.Text $p) -eq $game.Text){$p}}catch{continue}
     }
 }
 function Add-OffShortcuts($root,$main){
+    if($client.Text -like '*\VanaCore.exe'){return 'Start the game from your launcher as usual.'}
     $others=@(Get-OtherProfiles $main)
     if(!$others.Count){return 'Playing more accounts on this same profile? Options > Shortcuts makes a Clarity OFF shortcut for them.'}
     if(![IO.File]::Exists("$root\FFXI-Clarity-multibox\ClarityOff.exe")){return 'Options > Shortcuts makes Clarity OFF shortcuts for your other accounts.'}
@@ -129,6 +120,10 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
     $root=Split-Path $game.Text
     $main=$profiles[$on.SelectedIndex]
     if($main -match '["\r\n]'){throw 'Invalid profile name.'}
+    if([IO.Path]::GetFileName($client.Text) -match '^VanaCore.*\.(exe|bat|cmd)$'){
+        $renderer=Get-VanaCoreRenderer $client.Text $main
+        if($renderer -ne 'd3d8'){throw "VanaCore draws this profile with its own renderer (renderer=$renderer), so the game never loads Clarity's files and installing would change nothing. Use VanaCore's built-in DLSS (/vana, DLSS panel), or choose the DirectX 8 renderer (renderer=d3d8) for this profile in your launcher and run Setup again."}
+    }
     $params=@{Target=$root}
     if(!(Test-Path -LiteralPath "$root\host64\nvngx_dlssnr.dll") -or !(Test-Path -LiteralPath "$root\host64\nvngx_dlss.dll")){
         foreach($other in $script:catalog){

@@ -1,3 +1,62 @@
+# VanaCore (also what the CatsEyeXI launcher starts): VanaCore.exe --ini <profile>.ini reads its settings from that
+# profile ini, then vanacore.ini. [client] bootloader names a loader (xiloader) that becomes the game process. Without
+# one, VanaCore logs in itself and starts a second VanaCore.exe as the game process, which loads PlayOnline and FFXI
+# from the [client] pol/ffxi folders: d3d8.dll and dxgi.dll then load from the VanaCore folder, not from those.
+# retail=1 starts retail PlayOnline's pol.exe from the registry (VanaCore 0.9.72 logs, 2026-12).
+function Read-IniValue($path,$section,$key){
+    if(![IO.File]::Exists($path)){return}
+    $in=$false
+    foreach($line in [IO.File]::ReadAllLines($path)){
+        if($line -match '^\s*\[([^\]]+)\]'){$in=$Matches[1].Trim() -eq $section;continue}
+        if($in -and $line -match ('^\s*'+[regex]::Escape($key)+'\s*=\s*(.*)$')){return $Matches[1].Trim().Trim('"')}
+    }
+}
+# The program the game runs in for a VanaCore ini: its bootloader, retail pol.exe, or VanaCore.exe itself.
+function Get-VanaCoreGame($dir,$ini){
+    $boot=Get-VanaCoreSetting $dir $ini 'client' 'bootloader'
+    if($boot){return $boot}
+    if((Get-VanaCoreSetting $dir $ini 'client' 'retail') -eq '1'){return Find-Retail}
+    Join-Path $dir 'VanaCore.exe'
+}
+function Get-VanaCoreSetting($dir,$ini,$section,$key){
+    foreach($file in @($ini,'vanacore.ini')){
+        if(!$file){continue}
+        $v=Read-IniValue (Join-Path $dir $file) $section $key
+        if($v){return $v}
+    }
+}
+# The ini a VanaCore entry runs with: the profile itself for VanaCore.exe, the one a .bat/.cmd passes otherwise.
+function Get-VanaCoreIni($path,$profile){
+    if([IO.Path]::GetFileName($path) -eq 'VanaCore.exe'){if($profile){return $profile};return 'vanacore.ini'}
+    $cfg=@([regex]::Matches([IO.File]::ReadAllText($path),'(?i)\bvanacore[\w.-]*\.ini\b')|ForEach-Object Value|Sort-Object -Unique)
+    if($cfg.Count -eq 1){return $cfg[0]}
+}
+# VanaCore's [graphics] renderer. Only d3d8 (the game's own Direct3D 8, VanaCore's default) loads dgVoodoo's d3d8.dll and
+# so Clarity. d3d12 and d3d11 hand the game VanaCore's own Direct3D 8 device, and d3d9 a Direct3D 9 one: Clarity's
+# files are never loaded there (2026-12 CatsEyeXI report, VanaCore 0.9.72).
+function Get-VanaCoreRenderer($path,$profile){
+    $ini=Get-VanaCoreIni $path $profile
+    $r=Get-VanaCoreSetting (Split-Path $path) $ini 'graphics' 'renderer'
+    if($r){$r.ToLowerInvariant()}else{'d3d8'}
+}
+function Get-Choices($file){
+    $dir=Split-Path $file
+    switch([IO.Path]::GetFileName($file)){
+        'Windower.exe' {
+            $xml=New-Object Xml.XmlDocument
+            $xml.XmlResolver=$null
+            $xml.Load("$dir\settings.xml")
+            foreach($node in $xml.SelectNodes('/settings/profile')){$node.GetAttribute('name')}
+        }
+        'Ashita-cli.exe' {Get-ChildItem -LiteralPath "$dir\config\boot" -File -Filter *.ini | ForEach-Object Name}
+        'VanaCore.exe' {
+            # Profile inis (vanacore.<id>.ini from the CatsEyeXI launcher, or your own), else vanacore.ini itself.
+            $inis=@(Get-ChildItem -LiteralPath $dir -File | Where-Object {$_.Name -match '^vanacore\..+\.ini$' -and $_.Name -ne 'vanacore.example.ini'} | ForEach-Object Name | Sort-Object)
+            if($inis.Count){$inis}elseif([IO.File]::Exists("$dir\vanacore.ini")){'vanacore.ini'}else{''}
+        }
+        default {''}
+    }
+}
 function Resolve-Game($path,$profile){
     $dir=Split-Path $path
     $value=''
@@ -21,14 +80,16 @@ function Resolve-Game($path,$profile){
             if($value -eq 'pol.exe' -and !(Test-Path -LiteralPath "$dir\pol.exe")){$value=''}
         }
         'pol.exe' {return $path}
+        'VanaCore.exe' {
+            $ini=Get-VanaCoreIni $path $profile
+            if(![IO.File]::Exists((Join-Path $dir $ini))){return}
+            $value=Get-VanaCoreGame $dir $ini
+            if(!$value){return}
+        }
         default {
             if($path -match '\.(bat|cmd)$'){
-                $cfg=@([regex]::Matches([IO.File]::ReadAllText($path),'(?i)\bvanacore[\w.-]*\.ini\b')|ForEach-Object Value|Sort-Object -Unique)
-                if($cfg.Count -eq 1 -and (Test-Path -LiteralPath "$dir\$($cfg[0])")){
-                    foreach($line in [IO.File]::ReadAllLines("$dir\$($cfg[0])")){
-                        if($line -match '^\s*bootloader\s*=\s*(.+)$'){$value=$Matches[1].Trim().Trim('"');break}
-                    }
-                }
+                $ini=Get-VanaCoreIni $path $profile
+                if($ini -and (Test-Path -LiteralPath "$dir\$ini") -and [IO.File]::Exists("$dir\VanaCore.exe")){$value=Get-VanaCoreGame $dir $ini;if(!$value){return}}
             }
             if(!$value){
                 $targets=@(foreach($folder in $dir,"$dir\bootloader"){if(Test-Path -LiteralPath $folder){Get-ChildItem -LiteralPath $folder -File | Where-Object Name -Match '^(xiloader[-.0-9]*|pol|horizon-loader|phoenix-loader)\.exe$'}})
@@ -121,9 +182,10 @@ function Get-ClientCatalog([string[]]$Roots){
                 'Ashita-cli.exe' {$files[$file]='Ashita'}
                 'Windower.exe' {$files[$file]='Windower'}
                 'VanaCore.exe' {
+                    # Your own start scripts, and VanaCore.exe with each profile ini (how the CatsEyeXI launcher starts it).
                     $batch=@([IO.Directory]::GetFiles($dir,'VanaCore*.bat')+[IO.Directory]::GetFiles($dir,'VanaCore*.cmd'))
                     foreach($b in $batch){$files[$b]='VanaCore'}
-                    if(!$batch.Count){$files[$file]='VanaCore'}
+                    $files[$file]='VanaCore'
                 }
 
             }
@@ -132,17 +194,24 @@ function Get-ClientCatalog([string[]]$Roots){
     foreach($path in ($files.Keys|Sort-Object)){
         $kind=$files[$path]
         try{$names=@(Get-Choices $path)}catch{continue}
+        $scripted=@()
+        if([IO.Path]::GetFileName($path) -eq 'VanaCore.exe'){
+            # A profile ini a start script already passes is listed once, under the script.
+            $scripted=@(foreach($b in ($files.Keys|Where-Object {$files[$_] -eq 'VanaCore' -and $_ -match '\.(bat|cmd)$' -and (Split-Path $_) -eq (Split-Path $path)})){try{Get-VanaCoreIni $b ''}catch{}})
+        }
         foreach($profile in $names){
             if($kind -eq 'Ashita' -and $profile -match '^example([.-]|$)'){continue}
+            if($profile -and $scripted -contains $profile){continue}
             try{$loader=Resolve-Game $path $profile}catch{continue}
             if(!$loader){continue}
             $dir=Split-Path $path
             $name=Split-Path $dir -Leaf
             if($name -match '^(ashita\d*|windower\d*|vanacore|PlayOnlineViewer)$' -and (Split-Path $dir) -ne $HOME){$name=Split-Path (Split-Path $dir) -Leaf}
-            $title=if($profile){$profile -replace '\.ini$',''}elseif($kind -eq 'VanaCore'){[IO.Path]::GetFileNameWithoutExtension($path)}else{'Default'}
+            $title=if($profile){$profile -replace '\.ini$','' -replace '^vanacore\.(?=.)',''}elseif($kind -eq 'VanaCore'){[IO.Path]::GetFileNameWithoutExtension($path)}else{'Default'}
             if($kind -eq 'Retail'){$name=if($path -match '\\Steam(Apps)?\\'){'Steam'}else{'PlayOnline'}}
             $id=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes("$path|$profile".ToLowerInvariant()))).Replace('-','').Substring(0,8)
-            [pscustomobject]@{Kind=$kind;Path=$path;Profile=$profile;Game=$loader;Name="$name / $title";Label="$kind $title $id"}
+            $renderer=if($kind -eq 'VanaCore'){try{Get-VanaCoreRenderer $path $profile}catch{'d3d8'}}else{''}
+            [pscustomobject]@{Kind=$kind;Path=$path;Profile=$profile;Game=$loader;Name="$name / $title";Label="$kind $title $id";Renderer=$renderer}
         }
     }
 }
