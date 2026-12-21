@@ -441,6 +441,9 @@ function ReportLightingPack {
     else{Write-Output 'Optional lighting pack found: presets\Clarity-Lumenite-Strong.ini is ready.'}
 }
 if($Action -eq 'Check'){ReportLightingPack;return}
+# Files copied from this package's verified payload (manifest hashes above) are installed without the
+# downloaded-file mark that Copy-Item carries over from the extracted zip. Otherwise Windows asks "The publisher
+# could not be verified" every time a Clarity shortcut starts ClarityOff.exe. Files the user picked keep theirs.
 $changes=@{}
 $payload=Join-Path $PSScriptRoot 'payload'
 # The game's ReShade: Windower installs get the build with ReShade's SetWindowsHookEx hooks off
@@ -566,7 +569,7 @@ if($win -and @($win.Profiles | Where-Object {$_.Set.Count}).Count){
     $winRecord=[pscustomobject]@{Settings=$win.Settings;Profiles=@($win.Profiles | Where-Object {$_.Set.Count} | ForEach-Object {[pscustomobject]@{Name=$_.Name;Set=@($_.Set | ForEach-Object {[pscustomobject]$_})}})}
 }
 try{
-    foreach($r in $records){$p=SafePath $root $r.Path;$c=$changes[$r.Path];[void][IO.Directory]::CreateDirectory((Split-Path $p -Parent));if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'}}else{WriteText $p $c.Text};$r.After=Hash $p}
+    foreach($r in $records){$p=SafePath $root $r.Path;$c=$changes[$r.Path];[void][IO.Directory]::CreateDirectory((Split-Path $p -Parent));if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'};if($c.Source.StartsWith($PSScriptRoot+'\',[StringComparison]::OrdinalIgnoreCase)){Remove-Item -LiteralPath $p -Stream Zone.Identifier -ErrorAction SilentlyContinue}}else{WriteText $p $c.Text};$r.After=Hash $p}
     foreach($r in $gameRecords){$p=Join-Path $retail.Game $r.Path;$c=$gameChanges[$r.Path];if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'}}else{WriteText $p $c.Text};$r.After=Hash $p}
     if($winRecord){
         foreach($pr in $win.Profiles){foreach($s in $pr.Set){$el=$pr.Node.SelectSingleNode($s.Element);if(!$el){$el=$pr.Node.AppendChild($winXml.Doc.CreateElement($s.Element))};$el.InnerText=$s.After}}
@@ -581,6 +584,8 @@ try{
     throw $failure
 }finally{@{Target=$root;Files=@($records.ToArray());Game=$gameRecord;Windower=$winRecord;Version=$manifest.Version} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backupDir 'receipt.json') -Encoding UTF8}
 if($winRecord){Write-Output "Windower settings.xml updated (supersampling / bump mapping). Do not lower supersampling to 1 in the Windower launcher: that brings the blinking back."}
+# Programs kept from an earlier install of this same release lose the downloaded-file mark too.
+foreach($e in $manifest.Files.PSObject.Properties){if($e.Name.StartsWith('payload\') -and $e.Name.EndsWith('.exe',[StringComparison]::OrdinalIgnoreCase)){$q=SafePath $root $e.Name.Substring(8);if((Test-Path -LiteralPath $q) -and (Hash $q) -eq $e.Value){Remove-Item -LiteralPath $q -Stream Zone.Identifier -ErrorAction SilentlyContinue}}}
 Write-Output "Installed. Backup: $backupDir"
 Write-Output 'Select FFXI-Clarity.ini in ReShade for the first check. Existing presets remain available. Run Test.cmd before launching FFXI.'
 ReportLightingPack

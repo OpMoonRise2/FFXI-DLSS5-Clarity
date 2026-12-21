@@ -25,6 +25,9 @@ function Request-RuntimeFiles($Owner,$Spec,$Names,$Target,$Installing){
     return $selection.Selected
 }
 function Make-Placeholder($p){[IO.Directory]::CreateDirectory((Split-Path $p))|Out-Null;[IO.File]::WriteAllText($p,'')}
+# Mark the package's launcher as downloaded, as Explorer does when it extracts the release zip.
+$launcherSource="$Package\payload\FFXI-Clarity-multibox\ClarityOff.exe"
+Set-Content -LiteralPath $launcherSource -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`n"
 try{
     foreach($edition in 'Retail','Ashita','PhoenixXI','HorizonXI','VanaCore','VanaCore-LSB','Windower'){
         $dir=Join-Path $lab $edition
@@ -81,6 +84,7 @@ try{
         }
         if((Get-FileHash "$dest\dxgi.dll").Hash -ne (Get-FileHash "$Package\payload\dxgi.dll").Hash){throw "$edition wrapper mismatch"}
         if($edition -eq 'Retail' -and !(Test-Path "$dir\FINAL FANTASY XI\d3d8.dll")){throw 'Missing Retail d3d8'}
+        if(Get-Item -LiteralPath "$dest\FFXI-Clarity-multibox\ClarityOff.exe" -Stream Zone.Identifier -ErrorAction SilentlyContinue){throw "$edition installed launcher still marked as downloaded"}
         if($edition -eq 'Windower'){
             $xml=[xml]((Get-Content "$dir\settings.xml" -Raw) -replace '^<\?xml[^>]*\?>','')
             if($script:mainLinks -ne 1 -or $script:offAsked -ne 1 -or $how.Text -notmatch 'Clarity Main - Windower'){throw "Windower main shortcut not made: $($how.Text)"}
@@ -90,9 +94,10 @@ try{
         $backup=Get-ChildItem $dest -Directory -Filter 'FFXI-Clarity-backup-*'
         & "$Package\Setup.ps1" -Action Restore -Target $dest -Backup $backup.FullName|Out-Null
         if((Test-Path "$dest\dxgi.dll") -or (Test-Path "$dest\host64\nvngx_dlss.dll") -or (Test-Path "$dir\FINAL FANTASY XI\d3d8.dll")){throw "$edition restore failed"}
-        "PASS $edition selection, offline import, stock wrapper and restore"
+        "PASS $edition selection, offline import, stock wrapper, unmarked launcher and restore"
     }
 }finally{
+    Remove-Item -LiteralPath $launcherSource -Stream Zone.Identifier -ErrorAction SilentlyContinue
     $form.Dispose()
     if((Resolve-Path -LiteralPath $lab).Path -eq $lab -and (Split-Path $lab -Parent) -eq $env:TEMP.TrimEnd('\') -and (Split-Path $lab -Leaf) -match '^ClarityEditions-[a-f0-9]{32}$'){Remove-Item -LiteralPath $lab -Recurse -Force}
 }
