@@ -1,0 +1,76 @@
+# Builds the Clarity release package on GitHub from this repository's source and the last release's tested
+# third-party binaries. When SignPath is configured (repository variable SIGNPATH_ORGANIZATION_ID and secret
+# SIGNPATH_API_TOKEN) and the run is started by hand, SignPath signs the first-party files listed in
+# .signpath/artifact-configuration.xml, and tools\Complete-Release.ps1 checks the signatures and makes the ZIP.
+# Nothing is published: the ZIP is a workflow artifact. Scan it with Defender and test it before any release.
+name: Release build
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version, e.g. 1.3.6
+        required: true
+      base_release:
+        description: Release whose third-party payload binaries are reused
+        default: v1.3.3
+  push:
+    branches: ['signing/**']
+    paths: ['installer/**', 'tools/**', '.signpath/**', '.github/workflows/release-build.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ inputs.version || format('0.0.0-ci.{0}', github.run_number) }}
+      BASE: ${{ inputs.base_release || 'v1.3.3' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the base release's payload
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:BASE --repo $env:GITHUB_REPOSITORY --pattern '*.zip' --dir base
+          Expand-Archive (Get-ChildItem base\*.zip).FullName -DestinationPath base\x
+          $pkg = (Get-ChildItem base\x -Directory)[0].FullName
+          New-Item -ItemType Directory stack | Out-Null
+          Copy-Item "$pkg\payload\*" stack -Recurse
+          "FORK=$((Get-Content -Raw "$pkg\manifest.json" | ConvertFrom-Json).ForkCommit)" >> $env:GITHUB_ENV
+      - name: Build the package for signing
+        shell: powershell
+        run: |
+          & .\tools\Build-Release.ps1 -Version $env:VERSION -StackDir (Resolve-Path stack).Path -ForkCommit $env:FORK -StageForSigning
+          "PKG=FFXI-DLSS5-Clarity-$env:VERSION" >> $env:GITHUB_ENV
+      - name: Upload the unsigned package
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-${{ env.PKG }}
+          path: dist/${{ env.PKG }}/
+          if-no-files-found: error
+      - name: Sign first-party files (SignPath)
+        if: ${{ github.event_name == 'workflow_dispatch' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: FFXI-DLSS5-Clarity
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: release-package
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed/${{ env.PKG }}
+      - name: Check signatures and make the ZIP
+        if: ${{ github.event_name == 'workflow_dispatch' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        shell: powershell
+        run: |
+          & .\tools\Complete-Release.ps1 -Folder "signed\$env:PKG" -Version $env:VERSION -ForkCommit $env:FORK -PublisherPattern '^CN=SignPath Foundation,' -SkipDefenderScan
+      - name: Upload the signed ZIP
+        if: ${{ github.event_name == 'workflow_dispatch' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-${{ env.PKG }}
+          path: signed/${{ env.PKG }}.zip
+          if-no-files-found: error

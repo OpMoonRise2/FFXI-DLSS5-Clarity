@@ -22,6 +22,7 @@ param(
     [Parameter(Mandatory)][string]$StackDir,
     [string]$Version = '1.3.6-rc1',
     [switch]$TestOnly,
+    [switch]$StageForSigning,
     [string]$SigningMetadata,
     [string]$SigningLibrary,
     [string]$Publisher,
@@ -30,7 +31,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 if($Version -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?$' -or $Version -match '^1\.3\.[45]($|-)'){throw 'Use a new candidate version.'}
-if(!$TestOnly -and (!$SigningMetadata -or !$SigningLibrary -or !$Publisher)){throw 'Public signing configuration required. TestOnly creates no ZIP.'}
+if($TestOnly -and $StageForSigning){throw 'Choose TestOnly or StageForSigning.'}
+if(!$TestOnly -and !$StageForSigning -and (!$SigningMetadata -or !$SigningLibrary -or !$Publisher)){throw 'Public signing configuration required. TestOnly creates no ZIP.'}
 $name = "FFXI-DLSS5-Clarity-$Version"
 if($TestOnly){$name+='-TEST-ONLY'}
 $out  = Join-Path $repo "dist\$name"
@@ -102,20 +104,19 @@ $notices = 'OptiScaler-GPL.txt','Feeder-MIT.txt','dlss5-bridge-MIT.txt','MinHook
 foreach ($n in $notices) { if (!(Test-Path -LiteralPath (Join-Path $out "licenses\$n"))) { throw "Licence guard: licenses\$n is missing from the release." } }
 
 & "$PSScriptRoot\Build-Setup.ps1" -OutputFolder $out -TestOnly:$TestOnly
+if($StageForSigning){
+    # The first-party files are signed outside this machine (SignPath, from the GitHub build). Complete-Release.ps1
+    # then checks the signatures, writes the manifest and makes the ZIP.
+    Write-Output "Staged for signing: $out"
+    return
+}
 if(!$TestOnly){
     & "$PSScriptRoot\Sign-Installer.ps1" -Folder $out -Metadata $SigningMetadata -Library $SigningLibrary -Publisher $Publisher
+    & "$PSScriptRoot\Complete-Release.ps1" -Folder $out -Version $Version -ForkCommit $ForkCommit -PublisherPattern ('^'+[regex]::Escape($Publisher)+'$')
+    return
 }
 $hashes = @{}
 Get-ChildItem $out -Recurse -File | ForEach-Object { $hashes[$_.FullName.Substring($out.Length + 1)] = Hash $_.FullName }
 @{ Version = $Version; ForkCommit = $ForkCommit; Files = $hashes } | ConvertTo-Json -Depth 4 |
   Set-Content -LiteralPath (Join-Path $out 'manifest.json') -Encoding UTF8
-
-if($TestOnly){Write-Output 'Unsigned test directory only. Do not distribute.';return}
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zip = "$out.zip"; if (Test-Path $zip) { throw "Archive already exists: $zip" }
-$candidate="$out.pending.zip"
-if(Test-Path -LiteralPath $candidate){throw 'Pending archive already exists.'}
-[IO.Compression.ZipFile]::CreateFromDirectory($out, $candidate, [IO.Compression.CompressionLevel]::Optimal, $true)
-& "$PSScriptRoot\Test-ReleaseProtection.ps1" -Archive $candidate -Folder $out
-Move-Item -LiteralPath $candidate -Destination $zip
-"Built $zip  ($([math]::Round((Get-Item $zip).Length / 1MB)) MB)  SHA256 $(Hash $zip)"
+Write-Output 'Unsigned test directory only. Do not distribute.'

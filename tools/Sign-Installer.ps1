@@ -24,6 +24,3 @@ foreach($name in 'Clarity Setup.exe','ClaritySetup.ps1','Detection.ps1','Options
         throw "Expected a timestamped signature from the configured publisher: $name"
     }
 }
-$off="$Folder\payload\FFXI-Clarity-multibox\ClarityOff.exe"
-Copy-Item -LiteralPath "$Folder\Clarity Setup.exe" -Destination $off -Force
-if((Get-FileHash -LiteralPath $off).Hash -ne (Get-FileHash -LiteralPath "$Folder\Clarity Setup.exe").Hash){throw 'Off launcher mismatch.'}
