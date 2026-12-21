@@ -52,20 +52,13 @@ function Get-OptionsForm {
         $head.Font=New-Object Drawing.Font('Segoe UI Semibold',15)
         $page
     }
-    $page=Page 'Multibox' 'How many accounts do you play?'
-    $many=Item RadioButton 'Multiple accounts' 22 65 640 30
-    $many.Checked=$multi.Checked
-    $null=Item Label 'Start your main normally. To play without effects on other accounts, create an OFF shortcut in Shortcuts and reuse it for each extra account.' 44 101 610 75
-    $single=Item RadioButton 'One account' 22 183 640 30
-    $single.Checked=!$multi.Checked
-    $null=Item Label 'Keep using your usual launcher. Setup does not create desktop shortcuts.' 44 221 605 55
-    $null=Item Label 'This choice applies to installs during this session. For different profiles or named desktop shortcuts, open the Shortcuts tab.' 22 290 640 70
-    $page=Page 'Shortcuts' 'Create a shortcut for any installed profile'
-    $null=Item Label 'Choose a saved profile, give it a name and choose whether Clarity runs. Repeat for as many shortcuts as you want. Sign in to the account when the game opens.' 22 62 640 65
+    $page=Page 'Shortcuts' 'Start other accounts with Clarity off'
+    $null=Item Label 'Setup offers this after installing. Here you can add more: choose a profile, keep or change the name, and choose OFF (no Clarity) or ON. Use one OFF shortcut for every extra account.' 22 62 640 65
     $profileList=Item ComboBox '' 22 135 645 32
     $profileList.DropDownStyle='DropDownList'
     $profileList.Name='Profiles'
-    $null=Item Label 'Shortcut name (for example, Healer creates Clarity Healer - OFF)' 22 183 640 26
+    $profileList.Add_SelectedIndexChanged({if($this.Enabled -and $this.SelectedIndex -ge 0 -and $this.Tag){$this.Parent.Controls['Alias'].Text=Get-ProfileTitle $this.Tag[$this.SelectedIndex].Profile}})
+    $null=Item Label 'Shortcut name (Alts creates Clarity Alts - OFF on your desktop)' 22 183 640 26
     $aliasBox=Item TextBox '' 22 212 645 30
     $aliasBox.Name='Alias'
     $enabled=Item RadioButton 'ON   Enhanced graphics' 22 255 285 35
@@ -83,9 +76,10 @@ function Get-OptionsForm {
             if(!$aliasText -or $aliasText.Length -gt 70 -or $aliasText.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0){throw 'Enter a short name without special filename characters.'}
             $root=Split-Path $entry.Game
             if((Resolve-Game $entry.Path $entry.Profile) -ne $entry.Game){throw 'The selected profile changed. Reopen Options.'}
+            if(!$page.Controls['EnabledMode'].Checked -and (Test-OffBlocked $root)){throw 'This ReShade.ini sets [INSTALL] BasePath, so an OFF shortcut cannot switch Clarity off. Remove that line first.'}
             $mode=if($page.Controls['EnabledMode'].Checked){'ON'}else{'OFF'}
             if([Windows.Forms.MessageBox]::Show("Add Clarity $aliasText - $mode to your desktop for $($entry.Name)?",'Create shortcut','YesNo','Question','Button2') -ne 'Yes'){return}
-            $dest=New-GameLink ([Environment]::GetFolderPath('DesktopDirectory')) $root $entry.Path $entry.Profile (!$page.Controls['EnabledMode'].Checked) $aliasText -NoReplace
+            $dest=New-GameLink $script:desktopFolder $root $entry.Path $entry.Profile (!$page.Controls['EnabledMode'].Checked) $aliasText -NoReplace
             [void][Windows.Forms.MessageBox]::Show("Created $dest",'Clarity')
         }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Shortcuts')}
     })
@@ -163,7 +157,6 @@ function Get-OptionsForm {
     $done=Item Button 'Done' 553 442 160 40
     $done.DialogResult='OK'
     $window.AcceptButton=$done
-    $window.Tag=$many
     $window
 }
 

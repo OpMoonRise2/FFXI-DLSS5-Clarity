@@ -23,7 +23,7 @@ function New-GameLink($folder,$root,$file,$profile,$disabled,$label,[switch]$NoR
     $mode=if($disabled){'OFF'}else{'ON'}
     $link=Join-Path $folder (("Clarity $label - $name - $mode" -replace '[\\/:*?"<>|]','_')+'.lnk')
     
-    if($NoReplace){$link=Join-Path $folder "Clarity $label - $mode.lnk"}
+    if($NoReplace){$link=Join-Path $folder (("Clarity $label - $mode" -replace '[\\/:*?"<>|]','_')+'.lnk')}
     $obj=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
     if(Test-Path -LiteralPath $link){
         if($NoReplace){throw "A shortcut already has this name. Choose another name."}
@@ -42,6 +42,34 @@ function New-GameLink($folder,$root,$file,$profile,$disabled,$label,[switch]$NoR
     $obj.Description="Clarity $mode  $profile"
     $obj.Save()
     $link
+}
+# Multibox: after installing on the main profile, offer one OFF desktop shortcut for every other saved profile
+# that starts the same game. Those windows then run without Clarity. Names do not matter (Main/Alts is only an example).
+$script:desktopFolder=[Environment]::GetFolderPath('DesktopDirectory')
+function Confirm-Setup($text){[Windows.Forms.MessageBox]::Show($text,'Clarity','YesNo','Question','Button2')}
+function Get-ProfileTitle($p){if($p){$p -replace '\.ini$',''}else{'Default'}}
+function Test-OffBlocked($root){
+    $ini=Join-Path $root 'ReShade.ini'
+    [IO.File]::Exists($ini) -and ([IO.File]::ReadAllText($ini) -match '(?im)^\s*BasePath\s*=')
+}
+function Get-OtherProfiles($main){
+    foreach($p in $profiles){
+        if($p -eq $main -or ($client.Text -like '*\Ashita-cli.exe' -and $p -match '^example([.-]|$)')){continue}
+        try{if((Resolve-Game $client.Text $p) -eq $game.Text){$p}}catch{continue}
+    }
+}
+function Add-OffShortcuts($root,$main){
+    $others=@(Get-OtherProfiles $main)
+    if(!$others.Count){return 'Playing more accounts on this same profile? Options > Shortcuts makes a Clarity OFF shortcut for them.'}
+    if(![IO.File]::Exists("$root\FFXI-Clarity-multibox\ClarityOff.exe")){return 'Options > Shortcuts makes Clarity OFF shortcuts for your other accounts.'}
+    if(Test-OffBlocked $root){return 'Your ReShade.ini sets [INSTALL] BasePath, so OFF shortcuts cannot switch Clarity off. Remove that line, then use Options > Shortcuts.'}
+    $todo=@($others|Where-Object {![IO.File]::Exists((Join-Path $script:desktopFolder ((('Clarity '+(Get-ProfileTitle $_)+' - OFF') -replace '[\\/:*?"<>|]','_')+'.lnk')))})
+    $names=@($others|ForEach-Object {'Clarity '+(Get-ProfileTitle $_)+' - OFF'})
+    if(!$todo.Count){return "Start your other accounts with $($names -join ', ') on your desktop."}
+    $list=@($todo|ForEach-Object {Get-ProfileTitle $_}) -join ', '
+    if((Confirm-Setup "Do you play more than one account?`r`n`r`nSetup can add a desktop shortcut that starts $list with Clarity off. Use it for every extra account and start your main as usual.`r`n`r`nAdd the shortcut?") -ne 'Yes'){return 'No shortcut added. Options > Shortcuts can add one later.'}
+    foreach($p in $todo){$null=New-GameLink $script:desktopFolder $root $client.Text $p $true (Get-ProfileTitle $p) -NoReplace}
+    "Start every extra account with $($names -join ', ') on your desktop."
 }
 $form=New-Object Windows.Forms.Form
 $form.Icon=[Drawing.Icon]::new("$PSScriptRoot\Artwork\Clarity.ico")
@@ -73,18 +101,15 @@ function ActionButton($caption,$x,$y,$width,$action){
 }
 function Select-Client($path,$preferred){
     $on.Items.Clear()
-    $off.Items.Clear()
     $client.Text=$path
     $game.Clear()
     $script:profiles=@(Get-Choices $path)
     foreach($p in $profiles){
         $display=if($p){$p}else{'Launcher default'}
         [void]$on.Items.Add($display)
-        [void]$off.Items.Add($display)
     }
     if(!$profiles.Count){throw 'Create a profile in your launcher first.'}
     $on.SelectedIndex=[math]::Max(0,[array]::IndexOf($profiles,'Main'))
-    $off.SelectedIndex=[math]::Max(0,[array]::IndexOf($profiles,'Alts'))
     $label.Text=[IO.Path]::GetFileName((Split-Path $path))
     if($preferred -or ($PSBoundParameters.ContainsKey("preferred") -and $path -like "*\Windower.exe")){
         $i=[array]::IndexOf($profiles,$preferred)
@@ -94,10 +119,8 @@ function Select-Client($path,$preferred){
         $valid=@($profiles|Where-Object {$_ -notlike 'example*' -and (Resolve-Game $path $_)})
         if(!$valid.Count){throw 'Save a working Ashita profile before opening Setup.'}
         $on.SelectedIndex=[array]::IndexOf($profiles,$valid[0])
-        if($valid.Count -gt 1){$on.SelectedIndex=-1;$off.SelectedIndex=-1}
+        if($valid.Count -gt 1){$on.SelectedIndex=-1}
     }
-    if($on.Text -ne 'Main' -or $off.Items.IndexOf('Alts') -lt 0){$off.SelectedIndex=$on.SelectedIndex}
-    elseif((Resolve-Game $path $on.Text) -ne (Resolve-Game $path 'Alts')){$off.SelectedIndex=$on.SelectedIndex}
     Sync-Game
 }
 function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
@@ -105,8 +128,7 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
     if(!$game.Text){throw 'No matching game found. Check your saved launcher profile.'}
     $root=Split-Path $game.Text
     $main=$profiles[$on.SelectedIndex]
-    $alt=$profiles[$off.SelectedIndex]
-    foreach($item in $main,$alt){if($item -match '["\r\n]'){throw 'Invalid profile name.'}}
+    if($main -match '["\r\n]'){throw 'Invalid profile name.'}
     $params=@{Target=$root}
     if(!(Test-Path -LiteralPath "$root\host64\nvngx_dlssnr.dll") -or !(Test-Path -LiteralPath "$root\host64\nvngx_dlss.dll")){
         foreach($other in $script:catalog){
@@ -122,25 +144,20 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
     }
     if($client.Text -like '*\Windower.exe'){
         $params.Windower=Split-Path $client.Text
+        # Only the main profile gets the Windower changes. Other profiles stay as they are and start with Clarity off
+        # through the OFF desktop shortcut offered after installing.
         $params.MainProfile=[string]$main
-        if($multi.Checked -and $alt -ne $main){
-            if(!$alt){throw 'Select a named off profile, or reuse the same profile for both.'}
-            $params.OffProfile=$alt
-        }
     }
     if($params.Windower){
         $doc=New-Object Xml.XmlDocument
         $doc.XmlResolver=$null
         $doc.Load("$($params.Windower)\settings.xml")
-        foreach($index in $on.SelectedIndex,$off.SelectedIndex){
-            if(!$multi.Checked -and $index -ne $on.SelectedIndex){continue}
-            $node=$doc.SelectNodes('/settings/profile')[$index]
-            if($node.GetAttribute('name') -ne $profiles[$index]){throw 'Profiles changed. Select the launcher again.'}
-            $exe=$node.SelectSingleNode('executable')
-            $value=if($exe -and $exe.InnerText.Trim()){$exe.InnerText.Trim()}else{'pol.exe'}
-            if(![IO.Path]::IsPathRooted($value)){$value=Join-Path $root $value}
-            if([IO.Path]::GetFullPath($value) -ne $game.Text){throw 'Choose profiles that use the selected game executable.'}
-        }
+        $node=$doc.SelectNodes('/settings/profile')[$on.SelectedIndex]
+        if($node.GetAttribute('name') -ne $main){throw 'Profiles changed. Select the launcher again.'}
+        $exe=$node.SelectSingleNode('executable')
+        $value=if($exe -and $exe.InnerText.Trim()){$exe.InnerText.Trim()}else{'pol.exe'}
+        if(![IO.Path]::IsPathRooted($value)){$value=Join-Path $root $value}
+        if([IO.Path]::GetFullPath($value) -ne $game.Text){throw 'Choose a profile that uses the selected game executable.'}
     }
     $log.Visible=$false
     $details.Text="Show details"
@@ -178,7 +195,7 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
         & "$PSScriptRoot\Setup.ps1" @params -Action Install | ForEach-Object {$log.AppendText("$_`r`n")}
         if($log.Text -notmatch '(?m)^Installed\. Backup:'){throw 'Setup did not finish.'}
         $summary.Text='Clarity installed'
-        $how.Text='Start the game with your usual launcher. Your desktop was left unchanged.'
+        $how.Text='Start your main with your usual launcher. '+(Add-OffShortcuts $root $main)
     }
 }
 $client=New-Object Windows.Forms.TextBox
@@ -198,9 +215,8 @@ function Choose-Launcher($kind){
     $client.Clear()
     $game.Clear()
     $on.Items.Clear()
-    $off.Items.Clear()
     $summary.Text="Finding $kind installations"
-    $how.Text="Setup leaves your desktop unchanged."
+    $how.Text="Setup asks before adding any desktop shortcut."
     $log.Text="Looking for $kind..."
     $form.Refresh()
     $script:catalog=@(Get-ClientCatalog)
@@ -235,14 +251,11 @@ ActionButton 'Ashita' 205 95 170 {Choose-Launcher Ashita}
 ActionButton 'Windower' 385 95 170 {Choose-Launcher Windower}
 ActionButton 'VanaCore' 565 95 170 {Choose-Launcher VanaCore}
 $null=Widget Label 'Click to install. Choose a profile if several are found.' 25 144 440 46
-$multi=New-Object Windows.Forms.CheckBox
-$multi.Checked=$true
 $on=New-Object Windows.Forms.ComboBox
-$off=New-Object Windows.Forms.ComboBox
 $label=New-Object Windows.Forms.TextBox
 $summary=Widget Label 'Installation details' 25 212 710 42
 $summary.Font=New-Object Drawing.Font('Segoe UI Semibold',15)
-$how=Widget Label 'Setup leaves your desktop unchanged. Shortcuts are optional.' 25 263 710 65
+$how=Widget Label 'Install on your main profile. Setup asks before adding any desktop shortcut.' 25 263 710 65
 $log=Widget TextBox '' 25 336 710 280
 $log.Multiline=$true
 $log.Height=280
@@ -257,12 +270,7 @@ $details=$form.Controls[$form.Controls.Count-1]
 ActionButton 'Back to launchers' 25 638 215 {$form.ClientSize=New-Object Drawing.Size(760,275)}
 ActionButton 'Options' 612 140 124 {
     $options=Get-OptionsForm
-    try{
-        if($options.ShowDialog($form) -eq 'OK'){
-            $multi.Checked=$options.Tag.Checked
-            $how.Text=if($multi.Checked){'Setup leaves your desktop unchanged. Shortcuts are optional.'}else{'Single account selected. Setup leaves your desktop unchanged.'}
-        }
-    }finally{$options.Dispose()}
+    try{[void]$options.ShowDialog($form)}finally{$options.Dispose()}
 }
 ActionButton 'Scan folder' 475 140 128 {
     $browse=New-Object Windows.Forms.FolderBrowserDialog
@@ -289,7 +297,7 @@ $picker.HideSelection=$false
 [void]$picker.Columns.Add('Server / profile',270)
 [void]$picker.Columns.Add('Installation',330)
 [void]$picker.Columns.Add('Game files',90)
-$hint=Widget Label 'Shared means one graphics configuration for that folder. Installing another main resolution replaces the previous one. Select the profile you want enhanced.' 12 378 710 55
+$hint=Widget Label 'Select the profile of your main character. Clarity runs on it. Shared profiles start the same game; after installing, Setup offers a Clarity OFF shortcut for them.' 12 378 710 55
 foreach($c in $heading,$picker,$hint){$panel.Controls.Add($c)}
 ActionButton 'Install selected' 510 440 214 {
     if(!$picker.SelectedItems.Count){throw 'Select a server or profile first.'}

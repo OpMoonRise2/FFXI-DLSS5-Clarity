@@ -15,10 +15,10 @@ try {
     $shell=New-Object -ComObject WScript.Shell
     foreach($app in 'Windower.exe','Ashita-cli.exe','VanaCore.exe'){
         Select-Client "$testRoot\$app"
-        if($app -eq 'Windower.exe' -and ($on.Text -ne 'Main' -or $off.Text -ne 'Alts')){throw 'Windower choices'}
+        if($app -eq 'Windower.exe' -and $on.Text -ne 'Main'){throw 'Windower choices'}
         if($app -eq 'Ashita-cli.exe' -and $on.Text -ne 'One test.ini'){throw 'Ashita choice'}
         foreach($disabled in $true,$false){
-            $profile=if($disabled){$profiles[$off.SelectedIndex]}else{$profiles[$on.SelectedIndex]}
+            $profile=if($disabled -and $app -eq 'Windower.exe'){'Alts'}else{$profiles[$on.SelectedIndex]}
             $lnk=New-GameLink $testRoot $testRoot $client.Text $profile $disabled 'Example'
             $saved=$shell.CreateShortcut($lnk)
             if($disabled -and ($saved.TargetPath -notlike '*\ClarityOff.exe' -or $saved.Arguments -ne ('--off "'+$client.Text+'" "'+$profile+'"'))){throw "Wrong off link $app"}
@@ -36,10 +36,43 @@ try {
     'PASS child received all three overrides'
     '<settings><profile name=""><executable>xiloader.exe</executable><width>1280</width><height>720</height></profile></settings>' | Set-Content "$testRoot\settings.xml"
     Select-Client "$testRoot\Windower.exe"
-    if($on.SelectedIndex -ne 0 -or $off.SelectedIndex -ne 0 -or $game.Text -ne "$testRoot\xiloader.exe"){throw 'Default profile detection failed'}
+    if($on.SelectedIndex -ne 0 -or $game.Text -ne "$testRoot\xiloader.exe"){throw 'Default profile detection failed'}
     Run-Setup Check
     if($log.Text -notmatch 'FFXI Clarity portable preflight'){throw $log.Text}
     'PASS default profile and preflight'
+    # Multibox: after installing on Main, Setup offers one OFF desktop shortcut per other profile on the same game.
+    '<settings><profile name="Main"><executable>xiloader.exe</executable></profile><profile name="Alts"><executable>xiloader.exe</executable></profile><profile name="Healer"><executable>xiloader.exe</executable></profile><profile name="Elsewhere"><executable>other\xiloader.exe</executable></profile></settings>' | Set-Content "$testRoot\settings.xml"
+    $script:desktopFolder="$testRoot\desk"
+    $null=New-Item -ItemType Directory -Path $desktopFolder
+    Select-Client "$testRoot\Windower.exe"
+    if($on.Text -ne 'Main' -or $game.Text -ne "$testRoot\xiloader.exe"){throw 'Main not chosen'}
+    if((@(Get-OtherProfiles 'Main') -join ',') -ne 'Alts,Healer'){throw "Other profiles: $(@(Get-OtherProfiles 'Main') -join ',')"}
+    function Confirm-Setup($text){$script:asked++;'No'}
+    $script:asked=0
+    $msg=Add-OffShortcuts $testRoot 'Main'
+    if($asked -ne 1 -or @(Get-ChildItem $desktopFolder).Count){throw "No answer created links: $msg"}
+    'PASS answering No adds nothing'
+    function Confirm-Setup($text){$script:asked++;'Yes'}
+    $msg=Add-OffShortcuts $testRoot 'Main'
+    $links=@(Get-ChildItem $desktopFolder -Filter *.lnk|ForEach-Object Name|Sort-Object)
+    if(($links -join ',') -ne 'Clarity Alts - OFF.lnk,Clarity Healer - OFF.lnk'){throw "Links: $($links -join ',')"}
+    $saved=$shell.CreateShortcut("$desktopFolder\Clarity Alts - OFF.lnk")
+    if($saved.TargetPath -ne "$testRoot\FFXI-Clarity-multibox\ClarityOff.exe" -or $saved.Arguments -ne ('--off "'+"$testRoot\Windower.exe"+'" "Alts"')){throw "Wrong multibox link $($saved.Arguments)"}
+    "PASS Yes adds Clarity Alts - OFF and Clarity Healer - OFF ($msg)"
+    $msg=Add-OffShortcuts $testRoot 'Main'
+    if($asked -ne 2 -or @(Get-ChildItem $desktopFolder).Count -ne 2){throw 'Reinstall asked again or duplicated links'}
+    "PASS reinstall does not ask again ($msg)"
+    Remove-Item "$desktopFolder\*.lnk"
+    '[INSTALL]','BasePath=C:\x'|Set-Content "$testRoot\ReShade.ini"
+    $msg=Add-OffShortcuts $testRoot 'Main'
+    if($asked -ne 2 -or @(Get-ChildItem $desktopFolder).Count -or $msg -notmatch 'BasePath'){throw 'BasePath not caught'}
+    Remove-Item "$testRoot\ReShade.ini"
+    'PASS BasePath in ReShade.ini blocks OFF shortcuts with a reason'
+    '<settings><profile name="Main"><executable>xiloader.exe</executable></profile></settings>' | Set-Content "$testRoot\settings.xml"
+    Select-Client "$testRoot\Windower.exe"
+    $msg=Add-OffShortcuts $testRoot 'Main'
+    if($asked -ne 2 -or $msg -notmatch 'Options > Shortcuts'){throw 'Single profile asked'}
+    'PASS single profile: no question, points to Options > Shortcuts'
 } finally {
     if($form){$form.Dispose()}
     if((Resolve-Path $testRoot).Path -eq (Join-Path $env:TEMP (Split-Path $testRoot -Leaf)) -and (Split-Path $testRoot -Leaf) -match '^Clarity UI [a-f0-9-]{36}$'){Remove-Item -LiteralPath $testRoot -Recurse -Force}

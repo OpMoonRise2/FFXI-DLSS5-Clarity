@@ -52,15 +52,9 @@ function Find-Retail([switch]$All) {
 }
 function Sync-Game {
     $game.Clear()
-    if($on.SelectedIndex -lt 0 -or $off.SelectedIndex -lt 0){return}
+    if($on.SelectedIndex -lt 0){return}
     $path=Resolve-Game $client.Text $profiles[$on.SelectedIndex]
     if(!$path){$log.Text='This profile has no working game path. Choose another saved profile or repair it in the launcher.';return}
-    if($multi.Checked){
-        $other=Resolve-Game $client.Text $profiles[$off.SelectedIndex]
-        if(!$other -or (Split-Path $path) -ne (Split-Path $other)){
-            $log.Text='These profiles need separate installations. Choose two profiles in the same game folder.';return
-        }
-    }
     $game.Text=$path
 }
 function Get-SearchRoots {
