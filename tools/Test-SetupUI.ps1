@@ -2,6 +2,10 @@ param([string]$Package)
 $ErrorActionPreference='Stop'
 $testRoot=Join-Path $env:TEMP ("Clarity UI "+[guid]::NewGuid())
 $null=New-Item -ItemType Directory -Path "$testRoot\config\boot"
+# TEMP can be an 8.3 path (C:\Users\RUNNER~1 on GitHub runners); shortcuts report the long form, so use it here too.
+Add-Type -Namespace Clarity -Name LongPath -MemberDefinition '[DllImport("kernel32.dll",CharSet=CharSet.Unicode)] public static extern uint GetLongPathName(string s,System.Text.StringBuilder b,uint n);'
+$longPath=New-Object Text.StringBuilder 1024
+if([Clarity.LongPath]::GetLongPathName($testRoot,$longPath,1024)){$testRoot=$longPath.ToString()}
 try {
     . "$Package\ClaritySetup.ps1" -TestOnly
     $form.Show()
