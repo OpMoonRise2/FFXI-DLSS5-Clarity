@@ -114,9 +114,12 @@ backups as `Install.cmd`; the zip above stays the reference package.
 - Missing NVIDIA DLLs: Setup looks in your other Clarity installs and your Downloads folder, then downloads the
   tested files for your RTX generation (NVIDIA's DLSS 310.9.1 and the neural runtime) and checks their SHA-256
   before using them. Nothing is installed if a hash does not match.
-- **Options**: single account or multibox, optional desktop shortcuts (ON or OFF, each one asked first),
-  importing the two NVIDIA files yourself, and **Restore** for any backup it finds.
-- Setup does not create desktop shortcuts unless you ask in Options > Shortcuts.
+- **Several accounts?** Pick the profile of your main character. After installing, if other saved profiles start
+  the same game (for example `Alts`), Setup asks once whether to add a **Clarity Alts - OFF** desktop shortcut.
+  Start every extra account with it; start your main as usual. See [Multiboxing](#multiboxing-clarity-on-the-main-window-only).
+- **Options**: more desktop shortcuts (ON or OFF, named after the profile), importing the two NVIDIA files
+  yourself, and **Restore** for any backup it finds.
+- Setup never adds a desktop shortcut without asking.
 
 OFF shortcuts start the game through `FFXI-Clarity-multibox\ClarityOff.exe`, which Setup installs in the game
 folder. Close the game before installing. Setup needs Windows PowerShell 5.1, which every Windows 10 and 11 PC has.
@@ -237,6 +240,20 @@ move with the camera, zones load in dark, and the DLSS feed rebuilds every few s
 history. Picking other shader hashes only moves the problem.
 
 ## Multiboxing (Clarity on the main window only)
+
+**With Clarity Setup (Windower, Ashita):** most multiboxers use one profile for the main character (for example
+`Main` at 2560x1440) and one shared profile for the others (for example `Alts` at 1280x720). Names don't matter.
+
+1. In Clarity Setup click your launcher, select your **main** profile and click **Install selected**.
+2. Setup asks whether to add a **Clarity Alts - OFF** desktop shortcut (one per other profile on the same game).
+   Click **Yes**.
+3. Start your main from your launcher as usual. Start each extra account with **Clarity Alts - OFF**, once per
+   account. Windows may ask for administrator access first, because Windower runs as administrator.
+
+That's all: no add-ons, init scripts or extra profiles to set up. Only the main profile's Windower settings
+change; the other profiles keep theirs. Starting an alt from the Windower launcher instead turns Clarity on in
+that window. Missed the question? **Options > Shortcuts** adds the same shortcut. The rest of this section
+covers the command-line installer.
 
 With several characters on one PC, every game window starts from the same `pol.exe` or loader folder, so they
 all load Clarity. To keep it on your main window and off on the others, start the other windows through

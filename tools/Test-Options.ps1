@@ -16,11 +16,12 @@ try{
         $dialog.Opacity=0
         $tabs=$dialog.Controls[0]
         $script:tabNames=@($tabs.TabPages|ForEach-Object Text)
-        ($tabs.TabPages[0].Controls|Where-Object Text -eq 'One account').Checked=$true
         $tabs.SelectedIndex=1
+        $tabs.SelectedIndex=0
         $script:names=@($tabs.SelectedTab.Controls['Profiles'].Items)
+        $script:alias=$tabs.SelectedTab.Controls['Alias'].Text
+        $script:aliasOk=(!$tabs.SelectedTab.Controls['Profiles'].Enabled) -or ($alias -eq (Get-ProfileTitle $tabs.SelectedTab.Controls['Profiles'].Tag[0].Profile))
         $tabs.SelectedIndex=2
-        $tabs.SelectedIndex=3
         $list=$tabs.SelectedTab.Controls['Backups']
         $script:count=$list.Items.Count
         if($count){$list.SelectedIndex=0;$script:location=$tabs.SelectedTab.Controls['Location'].Text}
@@ -28,8 +29,10 @@ try{
     })
     $timer.Start()
     ($form.Controls|Where-Object Text -eq 'Options').PerformClick()
-    if($multi.Checked -or $tabNames.Count -ne 4){throw 'Options failed'}
-    "PASS Options opened, switched to single account and saved"
+    if(($tabNames -join ',') -ne 'Shortcuts,NVIDIA files,Restore'){throw "Options failed: $($tabNames -join ',')"}
+    "PASS Options opened with Shortcuts, NVIDIA files and Restore (no account-count question)"
+    if(!$aliasOk){throw "Shortcut name not prefilled: $alias"}
+    "PASS shortcut name prefilled from the profile ($alias)"
     if($names -match 'example.*|\.ini$'){throw 'Profile list exposes templates or extensions'}
     "PASS $($names.Count) named profile choices"
     if($count -and !(Test-Path -LiteralPath $location)){throw 'Backup location failed'}
