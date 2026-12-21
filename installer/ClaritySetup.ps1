@@ -7,13 +7,14 @@ $script:runtimeChoices=@{}
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 # Get-Choices (the saved profiles of a launcher) is in Detection.ps1.
-function New-GameLink($folder,$root,$file,$profile,$disabled,$label,[switch]$NoReplace){
+function New-GameLink($folder,$root,$file,$profile,$disabled,$label,[switch]$NoReplace,[switch]$WindowerMain){
     $name=[IO.Path]::GetFileNameWithoutExtension($file)
     if($name -eq 'VanaCore' -and $profile){throw 'VanaCore profiles start from your launcher (for example the CatsEyeXI launcher), which logs in for them. Setup cannot make a shortcut for one.'}
-    $mode=if($disabled){'OFF'}else{'ON'}
+    $mode=if($disabled){'OFF'}elseif($WindowerMain){'Windower'}else{'ON'}
     $link=Join-Path $folder (("Clarity $label - $name - $mode" -replace '[\\/:*?"<>|]','_')+'.lnk')
     
     if($NoReplace){$link=Join-Path $folder (("Clarity $label - $mode" -replace '[\\/:*?"<>|]','_')+'.lnk')}
+    if($WindowerMain){$link=Join-Path $folder (("Clarity $label - Windower" -replace '[\\/:*?"<>|]','_')+'.lnk')}
     $obj=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
     if(Test-Path -LiteralPath $link){
         if($NoReplace){throw "A shortcut already has this name. Choose another name."}
@@ -22,9 +23,9 @@ function New-GameLink($folder,$root,$file,$profile,$disabled,$label,[switch]$NoR
     }
     $obj.WorkingDirectory=Split-Path $file
     $obj.IconLocation="$file,0"
-    if($disabled){
+    if($disabled -or $WindowerMain){
         $obj.TargetPath="$root\FFXI-Clarity-multibox\ClarityOff.exe"
-        $obj.Arguments='--off "'+$file+'" "'+$profile+'"'
+        $obj.Arguments=$(if($WindowerMain){'--main'}else{'--off'})+' "'+$file+'" "'+$profile+'"'
     }else{
         $obj.TargetPath=$file
         if($profile){$obj.Arguments=$(if($name -eq 'Windower'){'-p='}else{''})+'"'+$profile+'"'}
@@ -182,7 +183,13 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
         }finally{foreach($stream in $locks){$stream.Dispose()}}
         if($log.Text -notmatch '(?m)^Installed\. Backup:'){throw 'Setup did not finish.'}
         $summary.Text='Clarity installed'
-        $how.Text='Start your main with your usual launcher. '+(Add-OffShortcuts $root $main)
+        if($params.Windower){
+            # Windower main: stock ReShade, started with its keyboard hooks off so Windower keeps blocking console text and binds.
+            $mainLink=New-GameLink $script:desktopFolder $root $client.Text $main $false (Get-ProfileTitle $main) -WindowerMain
+            $how.Text="Start your main with $([IO.Path]::GetFileNameWithoutExtension($mainLink)) on your desktop (it keeps Windower console text and binds out of the game). "+(Add-OffShortcuts $root $main)
+        }else{
+            $how.Text='Start your main with your usual launcher. '+(Add-OffShortcuts $root $main)
+        }
     }
 }
 $client=New-Object Windows.Forms.TextBox

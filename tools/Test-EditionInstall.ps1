@@ -10,7 +10,13 @@ function Get-ItemProperty {
     if($Path -like '*\InstallFolder'){[pscustomobject]@{'1000'="$lab\Retail\PlayOnlineViewer";'0001'="$lab\Retail\FINAL FANTASY XI"}}
     elseif($Path -like '*\FinalFantasyXI'){[pscustomobject]@{'0001'=1920;'0002'=1080;'0003'=3072;'0004'=1728}}
 }
-function New-GameLink {throw 'Unexpected shortcut'}
+function New-GameLink {
+    param($folder,$root,$file,$profile,$disabled,$label,[switch]$NoReplace,[switch]$WindowerMain)
+    if(!$WindowerMain -or $disabled -or $profile -ne 'Main' -or [IO.Path]::GetFileName($file) -ne 'Windower.exe'){throw 'Unexpected shortcut'}
+    $script:mainLinks++
+    "$folder\Clarity $label - Windower.lnk"
+}
+function Confirm-Setup($text){$script:offAsked++;'No'}
 function Request-RuntimeFiles($Owner,$Spec,$Names,$Target,$Installing){
     $script:asked++
     if($Names.Count -ne 2){throw 'Fixture did not start clean'}
@@ -67,13 +73,7 @@ try{
         Select-Client $exe $profile
         if($game.Text -ne $loader){throw "$edition resolved to $($game.Text)"}
         $dest=Split-Path $loader
-        if($edition -eq 'Windower'){
-            $blocked=$false
-            try{Run-Setup Install -Quick}catch{if($_.Exception.Message -notmatch 'Windower installation is paused'){throw};$blocked=$true}
-            if(!$blocked -or $script:asked -or (Test-Path "$dest\dxgi.dll")){throw 'Windower guard failed'}
-            'PASS Windower GUI paused before import'
-            continue
-        }
+        $script:mainLinks=0;$script:offAsked=0
         Run-Setup Install -Quick
         if($summary.Text -ne 'Clarity installed' -or $script:asked -ne 1){throw "$edition $($log.Text)"}
         foreach($file in 'nvngx_dlss.dll','nvngx_dlssnr.dll'){
@@ -81,6 +81,12 @@ try{
         }
         if((Get-FileHash "$dest\dxgi.dll").Hash -ne (Get-FileHash "$Package\payload\dxgi.dll").Hash){throw "$edition wrapper mismatch"}
         if($edition -eq 'Retail' -and !(Test-Path "$dir\FINAL FANTASY XI\d3d8.dll")){throw 'Missing Retail d3d8'}
+        if($edition -eq 'Windower'){
+            $xml=[xml]((Get-Content "$dir\settings.xml" -Raw) -replace '^<\?xml[^>]*\?>','')
+            if($script:mainLinks -ne 1 -or $script:offAsked -ne 1 -or $how.Text -notmatch 'Clarity Main - Windower'){throw "Windower main shortcut not made: $($how.Text)"}
+            if(!$xml.settings.profile[0].supersampling -or $xml.settings.profile[1].supersampling){throw 'Windower main/alt settings wrong'}
+            'PASS Windower main gets the stock ReShade, its settings and a Clarity Main - Windower shortcut; alt offered OFF'
+        }
         $backup=Get-ChildItem $dest -Directory -Filter 'FFXI-Clarity-backup-*'
         & "$Package\Setup.ps1" -Action Restore -Target $dest -Backup $backup.FullName|Out-Null
         if((Test-Path "$dest\dxgi.dll") -or (Test-Path "$dest\host64\nvngx_dlss.dll") -or (Test-Path "$dir\FINAL FANTASY XI\d3d8.dll")){throw "$edition restore failed"}

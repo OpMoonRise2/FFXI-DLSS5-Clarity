@@ -391,13 +391,9 @@ if($retail){
 }
 Write-Output "FFXI Clarity portable preflight: $root"
 if($gpuNote){Write-Output "WARNING: $gpuNote"}
-# A retail relaunch without -Windower must not silently replace an existing Windower installation.
-$existingDxgi=SafePath $root 'dxgi.dll'
-if(!$manifest.Files.'payload\windower\dxgi.dll' -and
-    ($Windower -or ((Test-Path -LiteralPath $existingDxgi) -and
-    (Hash $existingDxgi) -eq '569CD526A593B58240EC38C2184FC3D4B6BB5DD7F7C0E04D449735B100650871'))){
-    throw 'Windower installation is paused pending security review. No files were installed. Do not restore quarantined files.'
-}
+# 1.3.4/1.3.5 shipped a Windower build of ReShade with two exports renamed. Defender flags it, so it is withdrawn:
+# Install replaces it with the stock ReShade and keeps no copy of it in the backup (Restore leaves the stock one).
+$withdrawnWindowerDxgi='569CD526A593B58240EC38C2184FC3D4B6BB5DD7F7C0E04D449735B100650871'
 if($problems.Count){$problems | ForEach-Object {Write-Output "NEEDED: $_"};Write-Output 'Nothing was changed. Fix the NEEDED lines above and run Check.cmd again.';if($Action -eq 'Install'){throw 'No installation files changed.'};return}
 $replacedWrappers | ForEach-Object {Write-Output $_}
 $runtimeNotes | ForEach-Object {Write-Output $_}
@@ -407,14 +403,14 @@ $runtimeNotes | ForEach-Object {Write-Output $_}
 $rsHere=SafePath $root 'dxgi.dll'
 $keepWindowerBuild=(!$win -and $manifest.Files.'payload\windower\dxgi.dll' -and (Test-Path -LiteralPath $rsHere) -and (Hash $rsHere) -eq $manifest.Files.'payload\windower\dxgi.dll')
 if($keepWindowerBuild){Write-Output 'Windower: the Windower build of ReShade is already installed here, so Install keeps it (Windower keeps blocking console text and bound keys). Pass -Windower "<your Windower folder>" to also update the settings.xml in your Windower folder.'}
-elseif(!$win -and $retail -and $manifest.Files.'payload\windower\dxgi.dll'){Write-Output 'Windower on retail: pass -Windower "<your Windower folder>" (for example Install.cmd -Windower "C:\Windower4"). Only then does Install use the Windower build of ReShade, which stops Windower console text and key binds from leaking into the game.'}
+elseif(!$win -and $retail){Write-Output 'Windower on retail: pass -Windower "<your Windower folder>" (for example Install.cmd -Windower "C:\Windower4"), or pick Windower in Clarity Setup. Then Install also sets the main profile in Windower, and you start your main from the "Clarity <profile> - Windower" shortcut that Clarity Setup makes (Options > Shortcuts), which keeps Windower console text and key binds out of the game.'}
 if($win){
     foreach($pr in $win.Profiles){
         $what=$(if($pr.Set.Count){'Install sets '+(($pr.Set | ForEach-Object {"$($_.Element)=$($_.After)"}) -join ', ')+' (Restore.cmd puts them back)'}else{'already set'})
         Write-Output "Windower profile $($pr.Label): $($pr.Width)x$($pr.Height), 3D drawn at $($pr.BgW)x$($pr.BgH); $what."
     }
     Write-Output "ReShade.ini depth filter: Install sets $($win.Profiles[0].BgW)x$($win.Profiles[0].BgH) to match the Windower 3D size (-DepthFilter is not used with Windower)."
-    Write-Output 'Windower: Install uses the Windower build of ReShade (dxgi.dll with its SetWindowsHookEx hooks off), so Windower keeps blocking console text and bound keys from the game.'
+    Write-Output 'Windower: Install uses the stock ReShade. Start your main from the "Clarity <profile> - Windower" desktop shortcut (Clarity Setup makes it; Options > Shortcuts adds one later): it starts Windower with ReShade''s keyboard and mouse hooks off (RESHADE_DISABLE_INPUT_HOOK), so Windower keeps blocking console text and bound keys from the game. Ctrl+F9 and Ctrl+Shift+F3-F6 still work; the game''s ReShade overlay (F5) does not take input in that window.'
     foreach($n in $win.Off){Write-Output "Windower profile '$n': Clarity off. Install writes FFXI-Clarity-multibox\$(OffLauncherName $n); start that profile with it (its settings.xml values are left as they are)."}
 }
 if($win -and $win.Off.Count -and (ReadText (SafePath $root 'ReShade.ini')) -match '(?im)^\s*BasePath\s*='){Write-Output "WARNING: ReShade.ini sets [INSTALL] BasePath, which ReShade reads before RESHADE_BASE_PATH_OVERRIDE: the Clarity-off launchers will not switch anything off. Remove that BasePath line to use them."}
@@ -558,7 +554,7 @@ if($retail){
 $backupDir=Join-Path $root ('FFXI-Clarity-backup-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($backupDir)
 $records=[Collections.Generic.List[object]]::new()
-foreach($rel in ($changes.Keys | Sort-Object)){$p=SafePath $root $rel;$before=$null;if(Test-Path -LiteralPath $p){$before=Hash $p;$saved=SafePath $backupDir $rel;[void][IO.Directory]::CreateDirectory((Split-Path $saved -Parent));Copy-Item -LiteralPath $p -Destination $saved};$records.Add([pscustomobject]@{Path=$rel;Before=$before;After=$null})}
+foreach($rel in ($changes.Keys | Sort-Object)){$p=SafePath $root $rel;$before=$null;if((Test-Path -LiteralPath $p) -and !($rel -eq 'dxgi.dll' -and (Hash $p) -eq $withdrawnWindowerDxgi)){$before=Hash $p;$saved=SafePath $backupDir $rel;[void][IO.Directory]::CreateDirectory((Split-Path $saved -Parent));Copy-Item -LiteralPath $p -Destination $saved};$records.Add([pscustomobject]@{Path=$rel;Before=$before;After=$null})}
 # Game-folder files are kept under game\ in the backup and recorded with that folder, outside the receipt's Target.
 $gameRecords=[Collections.Generic.List[object]]::new()
 foreach($n in ($gameChanges.Keys | Sort-Object)){$p=Join-Path $retail.Game $n;$before=$null;if(Test-Path -LiteralPath $p){$before=Hash $p;$saved=SafePath $backupDir "game\$n";[void][IO.Directory]::CreateDirectory((Split-Path $saved -Parent));Copy-Item -LiteralPath $p -Destination $saved};$gameRecords.Add([pscustomobject]@{Path=$n;Before=$before;After=$null})}

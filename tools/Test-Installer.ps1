@@ -395,15 +395,6 @@ function WindowerFixture($n, $profileXml) {
 }
 function WindowerXml($p) { [xml]((Get-Content -Raw $p) -replace '^\uFEFF?<\?xml[^>]*\?>', '') }
 $wf = WindowerFixture 'windower basic' "  <profile name=`"`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <args>--server 127.0.0.1 --user u --pass p</args>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n  <profile name=`"retail`">`r`n    <width>1920</width>`r`n    <height>1080</height>`r`n  </profile>`r`n"
-if(!(Test-Path -LiteralPath "$Package\payload\windower\dxgi.dll")){
-    $before=Hash $wf.Settings
-    foreach($action in 'Check','Install'){
-        $refused=$false
-        try { & $setup -Action $action -Target $wf.Loader | Out-Null }
-        catch { if($_.Exception.Message -notmatch 'Windower installation is paused'){throw}; $refused=$true }
-        Assert ($refused -and (Hash $wf.Settings) -eq $before -and !(Test-Path "$($wf.Loader)\dxgi.dll")) "Windower $action refused without writes"
-    }
-}else{
 $chk = (& $setup -Action Check -Target $wf.Loader) -join "`n"
 Assert ($chk -match 'Windower profile \(default\): 2560x1440, 3D drawn at 4096x2304; Install sets supersampling=1.6, bumpmapping=true' -and $chk -notmatch 'retail') 'windower: found from the parent folder, only the profile starting this loader'
 & $setup -Action Install -Target $wf.Loader | Out-Null
@@ -413,19 +404,20 @@ Assert ($def.supersampling -eq '1.6' -and $def.bumpmapping -eq 'true' -and !$ret
 Assert ((Get-Content -Raw $wf.Settings) -match '^\uFEFF?<\?xml version="1.1"') 'windower: settings.xml keeps its own XML declaration'
 $rs = Get-Content -Raw "$($wf.Loader)\ReShade.ini"
 Assert ($rs -match 'FilterResolutionWidth=4096' -and $rs -match 'FilterResolutionHeight=2304') 'windower: depth filter follows the non-square 3D size'
-# Windower gets the ReShade build with its SetWindowsHookEx hooks off, so Windower keeps blocking keys from the game
-Assert ((Hash "$($wf.Loader)\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\windower\dxgi.dll')) -and (Hash (Join-Path $Package 'payload\windower\dxgi.dll')) -ne (Hash (Join-Path $Package 'payload\dxgi.dll'))) 'windower: Windower build of the game ReShade installed'
-Assert (!(Test-Path "$($wf.Loader)\windower")) 'windower: the Windower build is not also copied into a windower\ folder'
+# Windower gets the stock ReShade (the modified Windower build was withdrawn); the main starts through ClarityOff.exe
+# --main, which turns ReShade's input hooks off with RESHADE_DISABLE_INPUT_HOOK so Windower keeps blocking keys.
+Assert ((Hash "$($wf.Loader)\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\dxgi.dll')) -and !(Test-Path (Join-Path $Package 'payload\windower'))) 'windower: stock ReShade installed, no modified build shipped'
+Assert (!(Test-Path "$($wf.Loader)\windower")) 'windower: nothing copied into a windower\ folder'
 Assert ((Hash "$ab\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\dxgi.dll'))) 'windower: a non-Windower install keeps the stock ReShade build'
 $chk = (& $setup -Action Check -Target $wf.Loader) -join "`n"
 Assert ($chk -match '3D drawn at 4096x2304; already set') 'windower: second Check reports nothing left to change'
-Assert ($chk -match 'Windower build of ReShade' -and $chk -notmatch 'dxgi.dll is ReShade .*not the tested build') 'windower: the Windower ReShade build counts as tested'
-# Upgrading from 1.3.3 on Windower: the stock build already there is swapped for the Windower one (backed up)
+Assert ($chk -match 'Install uses the stock ReShade.*Clarity <profile> - Windower' -and $chk -notmatch 'dxgi.dll is ReShade .*not the tested build') 'windower: Check names the stock build and the Windower main shortcut'
+# Upgrading from 1.3.3 on Windower: the stock build already there stays
 $wu = WindowerFixture 'windower upgrade' "  <profile name=`"`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n"
 Copy-Item (Join-Path $Package 'payload\dxgi.dll') "$($wu.Loader)\dxgi.dll"
 & $setup -Action Install -Target $wu.Loader | Out-Null
 $bku = (Get-ChildItem $wu.Loader -Directory -Filter 'FFXI-Clarity-backup-*').FullName
-Assert ((Hash "$($wu.Loader)\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\windower\dxgi.dll'))) 'windower upgrade: stock ReShade swapped for the Windower build'
+Assert ((Hash "$($wu.Loader)\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\dxgi.dll'))) 'windower upgrade: stock ReShade kept'
 & $setup -Action Restore -Target $wu.Loader -Backup $bku | Out-Null
 Assert ((Hash "$($wu.Loader)\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\dxgi.dll'))) 'windower upgrade: Restore puts the stock build back'
 $bk = (Get-ChildItem $wf.Loader -Directory -Filter 'FFXI-Clarity-backup-*').FullName
@@ -471,10 +463,8 @@ try {
     Assert ((Get-Content -Raw (Join-Path $rw 'settings.xml')) -match '<supersampling>1.6</supersampling>' -and (Get-Content -Raw "$pol\ReShade.ini") -match 'FilterResolutionWidth=3072' -and (Get-Content -Raw "$pol\ReShade.ini") -match 'FilterResolutionHeight=1728') 'windower retail: supersampling set, depth filter 3072x1728'
     $chk = (& $setup -Action Check -Target $pol) -join "`n"
     Assert ($chk -notmatch 'Windower profile' -and $chk -notmatch 'NEEDED') 'windower retail: without -Windower no Windower settings are assumed'
-    # Upgrading on retail with a plain Install.cmd (no -Windower) must not swap the Windower build back to stock
-    Assert ($chk -match 'Windower build of ReShade is already installed here, so Install keeps it') 'windower retail: Check says the Windower build is kept without -Windower'
     & $setup -Action Install -Target $pol | Out-Null
-    Assert ((Hash "$pol\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\windower\dxgi.dll'))) 'windower retail: Install without -Windower keeps the Windower build'
+    Assert ((Hash "$pol\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\dxgi.dll'))) 'windower retail: Install without -Windower keeps the stock build'
     Assert (Test-Path (Join-Path $root 'retail\FINAL FANTASY XI\d3d8.dll')) 'windower retail: dgVoodoo also in the game folder'
 } finally { $global:ClarityFakePolDir = $null }
 # Retail without Windower: stock ReShade, and Check points Windower users at -Windower
@@ -530,7 +520,6 @@ Assert ($chk -match 'NEEDED: -OffProfile names Windower profiles, but no Windowe
 $refused = $false; try { & $setup -Action Install -Target $mb.Loader -OffProfile 'Nope' | Out-Null } catch { $refused = $true }
 Assert ($refused -and !(Test-Path "$($mb.Loader)\FFXI-Clarity-multibox\Start Nope - Clarity off.cmd")) 'multibox: a refused -OffProfile writes nothing'
 
-}
 # Retail PlayOnline / Steam without a loader (played on Steam retail 2026-10-22). pol.exe runs the game, but FFXiMain.dll
 # resolves d3d8.dll in the FINAL FANTASY XI folder: dgVoodoo and its config must be there too, and a DirectDraw
 # wrapper beside pol.exe (ReShade in the PlayOnline menus, crash at the hand-over) is refused.

@@ -77,9 +77,10 @@ function Get-OptionsForm {
             $root=Split-Path $entry.Game
             if((Resolve-Game $entry.Path $entry.Profile) -ne $entry.Game){throw 'The selected profile changed. Reopen Options.'}
             if(!$page.Controls['EnabledMode'].Checked -and (Test-OffBlocked $root)){throw 'This ReShade.ini sets [INSTALL] BasePath, so an OFF shortcut cannot switch Clarity off. Remove that line first.'}
-            $mode=if($page.Controls['EnabledMode'].Checked){'ON'}else{'OFF'}
+            $mode=if(!$page.Controls['EnabledMode'].Checked){'OFF'}elseif([IO.Path]::GetFileName($entry.Path) -eq 'Windower.exe'){'Windower'}else{'ON'}
             if([Windows.Forms.MessageBox]::Show("Add Clarity $aliasText - $mode to your desktop for $($entry.Name)?",'Create shortcut','YesNo','Question','Button2') -ne 'Yes'){return}
-            $dest=New-GameLink $script:desktopFolder $root $entry.Path $entry.Profile (!$page.Controls['EnabledMode'].Checked) $aliasText -NoReplace
+            $enabled=$page.Controls['EnabledMode'].Checked;$winMain=$enabled -and [IO.Path]::GetFileName($entry.Path) -eq 'Windower.exe'
+            $dest=New-GameLink $script:desktopFolder $root $entry.Path $entry.Profile (!$enabled) $aliasText -NoReplace:(!$winMain) -WindowerMain:$winMain
             [void][Windows.Forms.MessageBox]::Show("Created $dest",'Clarity')
         }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Shortcuts')}
     })

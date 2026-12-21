@@ -33,13 +33,19 @@ class Clarity {
                 }
                 return 0;
             }
-            if (a.Length!=3 || a[0]!="--off" || !File.Exists(a[1])) throw new ArgumentException("Missing launcher. Recreate this shortcut in Clarity Setup.");
+            // --off: start a window with Clarity off (multibox alts).
+            // --main: start a Windower main with Clarity on and ReShade's keyboard and mouse hooks off, so Windower
+            // keeps FFXI's own keyboard hook out and blocks console text and binds (stock ReShade, no modified DLL).
+            if (a.Length!=3 || (a[0]!="--off" && a[0]!="--main") || !File.Exists(a[1])) throw new ArgumentException("Missing launcher. Recreate this shortcut in Clarity Setup.");
+            bool main=a[0]=="--main";
             string exe=Path.GetFullPath(a[1]), profile=a[2], off=Path.Combine(home,"off");
-            if(!File.Exists(Path.Combine(off,"ReShade.ini")) || !File.Exists(Path.Combine(off,"Off.ini")))
-                throw new IOException("Missing off configuration. Repair Clarity before launching.");
             bool wind=Path.GetFileName(exe).Equals("Windower.exe",StringComparison.OrdinalIgnoreCase);
+            if(main && !wind) throw new ArgumentException("This shortcut is for Windower. Start other launchers as usual.");
+            if(!main && (!File.Exists(Path.Combine(off,"ReShade.ini")) || !File.Exists(Path.Combine(off,"Off.ini"))))
+                throw new IOException("Missing off configuration. Repair Clarity before launching.");
+            // Windower needs administrator rights. Elevate this launcher first so Windower inherits the settings below.
             if(wind && !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)) {
-                Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--off "+Quote(exe)+" "+Quote(profile)){UseShellExecute=true,Verb="runas"});
+                Process.Start(new ProcessStartInfo(Application.ExecutablePath,a[0]+" "+Quote(exe)+" "+Quote(profile)){UseShellExecute=true,Verb="runas"});
                 return 0;
             }
             var start=new ProcessStartInfo(exe,profile.Length==0?"":(wind?"-p=":"")+Quote(profile));
@@ -50,8 +56,10 @@ class Clarity {
             }
             start.WorkingDirectory=Path.GetDirectoryName(exe);
             start.UseShellExecute=false;
-            start.EnvironmentVariables["RESHADE_BASE_PATH_OVERRIDE"]=off;
-            start.EnvironmentVariables["RESHADE_DISABLE_NETWORK_HOOK"]="1";
+            if(!main) {
+                start.EnvironmentVariables["RESHADE_BASE_PATH_OVERRIDE"]=off;
+                start.EnvironmentVariables["RESHADE_DISABLE_NETWORK_HOOK"]="1";
+            }
             start.EnvironmentVariables["RESHADE_DISABLE_INPUT_HOOK"]="1";
             Process.Start(start);
             return 0;
