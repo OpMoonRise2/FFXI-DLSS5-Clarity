@@ -309,7 +309,7 @@ if($Windower){
                     $win.Profiles+=@{Name=$name;Label=$label;Node=$node;Set=$set;Width=$w;Height=$h;SS=$ss;BgW=$bgW;BgH=$bgH}
                 }
                 $sizes=@($win.Profiles | ForEach-Object {"$($_.BgW)x$($_.BgH)"} | Select-Object -Unique)
-                if($sizes.Count -gt 1){$problems.Add("Windower profiles starting from $root would give different 3D sizes ($($sizes -join ', ')), but ReShade's depth filter in this folder can match only one. Give them the same window resolution and supersampling, or point only one at this folder.")}
+                if($sizes.Count -gt 1){$problems.Add("Windower profiles starting from $root would give different 3D sizes ($($sizes -join ', ')), but ReShade's depth filter in this folder can match only one. Give them the same window resolution and supersampling, point only one at this folder, or keep Clarity off on the others with -OffProfile (for example -OffProfile `"Alts`"; see README.md, Multiboxing).")}
             }
         }
     }
@@ -363,6 +363,13 @@ if($gpuNote){Write-Output "WARNING: $gpuNote"}
 if($problems.Count){$problems | ForEach-Object {Write-Output "NEEDED: $_"};Write-Output 'Nothing was changed. Fix the NEEDED lines above and run Check.cmd again.';if($Action -eq 'Install'){throw 'No installation files changed.'};return}
 $replacedWrappers | ForEach-Object {Write-Output $_}
 $runtimeNotes | ForEach-Object {Write-Output $_}
+# A Windower build of ReShade already here means an earlier install was told about Windower. Running Install.cmd
+# again without -Windower (retail, where Windower lives outside the PlayOnline folder) must not swap it back to the
+# stock build: that brings back the key leak (console text in chat, Ctrl+Space opening chat).
+$rsHere=SafePath $root 'dxgi.dll'
+$keepWindowerBuild=(!$win -and $manifest.Files.'payload\windower\dxgi.dll' -and (Test-Path -LiteralPath $rsHere) -and (Hash $rsHere) -eq $manifest.Files.'payload\windower\dxgi.dll')
+if($keepWindowerBuild){Write-Output 'Windower: the Windower build of ReShade is already installed here, so Install keeps it (Windower keeps blocking console text and bound keys). Pass -Windower "<your Windower folder>" to also update the Windower profile settings.'}
+elseif(!$win -and $retail){Write-Output 'Windower on retail: pass -Windower "<your Windower folder>" (for example Install.cmd -Windower "C:\Windower4"). Only then does Install use the Windower build of ReShade, which stops Windower console text and key binds from leaking into the game.'}
 if($win){
     foreach($pr in $win.Profiles){
         $what=$(if($pr.Set.Count){'Install sets '+(($pr.Set | ForEach-Object {"$($_.Element)=$($_.After)"}) -join ', ')+' (Restore.cmd puts them back)'}else{'already set'})
@@ -406,7 +413,7 @@ $payload=Join-Path $PSScriptRoot 'payload'
 # (tools\Patch-ReShadeForWindower.ps1). With them on, ReShade sits in front of Windower's own SetWindowsHookEx hook,
 # Windower no longer sees that the game is the caller, FFXI's keyboard hook gets installed, and keys Windower
 # should block (console text, binds such as Ctrl+Space) reach the game. Either build is swapped for the other as needed.
-$rsEntry=$(if($win -and $manifest.Files.'payload\windower\dxgi.dll'){'payload\windower\dxgi.dll'}else{'payload\dxgi.dll'})
+$rsEntry=$(if(($win -or $keepWindowerBuild) -and $manifest.Files.'payload\windower\dxgi.dll'){'payload\windower\dxgi.dll'}else{'payload\dxgi.dll'})
 $rsDest=SafePath $root 'dxgi.dll';if(!(Test-Path -LiteralPath $rsDest) -or (Hash $rsDest) -ne $manifest.Files.$rsEntry){$changes['dxgi.dll']=@{Source=(Join-Path $PSScriptRoot $rsEntry)}}
 foreach($e in $manifest.Files.PSObject.Properties){if($e.Name.StartsWith('payload\')){$rel=$e.Name.Substring(8);if($rel -eq 'dxgi.dll' -or $rel.StartsWith('windower\')){continue};if($preserveWrappers.ContainsKey($rel)){continue};$dest=SafePath $root $rel;if(!(Test-Path -LiteralPath $dest) -or (Hash $dest) -ne $e.Value){$changes[$rel]=@{Source=(Join-Path $PSScriptRoot $e.Name)}}}}
 # The feeder effect in an existing reshade-shaders\ must be the one built with the shipped add-on.
