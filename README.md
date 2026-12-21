@@ -86,8 +86,10 @@ dgVoodoo's licence only allows shipping it with a mod for a particular game. For
 
 ## Install
 
-1. Close FFXI. Download the release zip and extract the `FFXI-DLSS5-Clarity-<version>` folder
-   **directly inside** your client's `bootloader` folder, e.g. `Ashita\bootloader\FFXI-DLSS5-Clarity-1.3.5\`.
+1. Close FFXI. Download the release zip. Before extracting it, right-click the zip, choose **Properties**, tick
+   **Unblock** and click OK: releases are not code-signed yet, and this stops Windows from warning about every file
+   (check the zip's SHA-256 against the release notes first if you like). Then extract the `FFXI-DLSS5-Clarity-<version>` folder
+   **directly inside** your client's `bootloader` folder, e.g. `Ashita\bootloader\FFXI-DLSS5-Clarity-1.3.6\`.
    On Windower 4 that is the folder your Windower profile starts the game from: the folder holding its loader
    on a private server, or the PlayOnline folder holding `pol.exe` on retail (see [Windower 4](#windower-4)).
    On retail started from PlayOnline or Steam, it is the PlayOnline folder holding `pol.exe` (see
@@ -104,15 +106,15 @@ Something not working? Run `CollectLogs.cmd` and see [Reporting a problem](#repo
 
 ### Optional: Clarity Setup (graphical installer)
 
-**Development preview.** The guided importer is undergoing testing. Versions 1.3.4 and 1.3.5
-have been withdrawn. Do not run those installers or restore quarantined files.
+Versions 1.3.4 and 1.3.5 have been withdrawn (Windows Defender flagged files in them). Do not run those
+installers or restore files Defender quarantined from them; use 1.3.6 or newer.
 
-For a future signed release, download `FFXI-DLSS5-Clarity-<version>-Setup.zip` instead, extract it anywhere
-(for example your Downloads folder) and run **Clarity Setup.exe**. It installs the same files with the same
-backups as `Install.cmd`; the zip above stays the reference package.
+The release zip also holds **Clarity Setup.exe**. Extract the zip anywhere (for example your Downloads folder,
+after the Unblock step above) and run it. It installs the same files with the same backups as `Install.cmd`.
+Releases are not code-signed yet: if Windows shows "Windows protected your PC", choose **More info**, then
+**Run anyway**, or use `Install.cmd` instead.
 
-- Choose **Retail**, **Ashita** or **VanaCore**. Windower installation is paused in this test build.
-  Setup finds your installations and
+- Choose **Retail**, **Ashita**, **Windower** or **VanaCore**. Setup finds your installations and
   saved profiles itself. If it finds several, pick the server or profile you play and click **Install selected**.
   If yours is somewhere unusual, use **Scan folder** on its folder first.
 - If either DLL is missing or unrecognized, Setup shows which files your GPU needs. See [Requirements](#requirements)
@@ -125,7 +127,9 @@ backups as `Install.cmd`; the zip above stays the reference package.
   Start every extra account with it; start your main as usual. See [Multiboxing](#multiboxing-clarity-on-the-main-window-only).
 - **Options**: more desktop shortcuts (ON or OFF, named after the profile), importing the two NVIDIA files
   yourself, and **Restore** for any backup it finds.
-- Setup never adds a desktop shortcut without asking.
+- On Windower, Setup makes the **Clarity <profile> - Windower** desktop shortcut for your main: start the main
+  from it so Windower keeps blocking console text and binds (see [Windower 4](#windower-4)). Other shortcuts
+  are only added when you ask.
 
 OFF shortcuts start the game through `FFXI-Clarity-multibox\ClarityOff.exe`, which Setup installs in the game
 folder. Close the game before installing. Setup needs Windows PowerShell 5.1, which every Windows 10 and 11 PC has.
@@ -162,8 +166,8 @@ Retail works when started straight from PlayOnline or Steam (played on Steam ret
 terms for the official servers prohibit third-party tools that modify the client: see the notice at the top.
 
 1. Close FFXI and PlayOnline. Extract the package into the PlayOnline folder that holds `pol.exe`, for example
-   `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.5\` or, on Steam,
-   `...\steamapps\common\FFXINA\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.5\`.
+   `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.6\` or, on Steam,
+   `...\steamapps\common\FFXINA\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.6\`.
 2. Run `Check.cmd`, then `Install.cmd`, as in [Install](#install). It recognises the PlayOnline folder (from
    the registry, or the `FINAL FANTASY XI` folder beside it) and says so.
 
@@ -203,7 +207,7 @@ Windower 4 works on private servers and on retail. Close the Windower launcher a
   Windower folder it is found by itself: run `Check.cmd` and `Install.cmd` as usual. Otherwise pass Windower's
   folder: `Install.cmd -Windower "D:\Games\Windower4"`.
 - **Retail:** your profile starts `pol.exe`, so extract the package into the PlayOnline folder that holds it
-  (for example `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.5\`)
+  (for example `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.6\`)
   and pass Windower's folder: `Check.cmd -Windower "C:\Windower4"`, then `Install.cmd -Windower "C:\Windower4"`.
   The installer finds `pol.exe` the way Windower does (beside Windower, then PlayOnline's install folder).
 
@@ -392,6 +396,13 @@ It works only inside the bootloader folder it is pointed at (by default, the boo
 Frame generation (e.g. Lossless Scaling) is separate and not configured by this package.
 
 ## Changes
+
+- **1.3.6** Replaces the withdrawn 1.3.4 and 1.3.5. Windower uses the stock ReShade again: start your main from
+  the **Clarity <profile> - Windower** desktop shortcut, which keeps Windower console text and binds out of the game
+  (tested on retail, a private server, and a main with an OFF alt). Install replaces the flagged 1.3.4/1.3.5
+  Windower `dxgi.dll` and keeps no copy. Installed launchers no longer show "publisher could not be verified" on
+  every start. The OFF and Windower shortcuts start Windower's default profile directly. ReShade's F5 tutorial
+  banner is turned off on Windower installs. Includes the 1.3.5 VanaCore detection. Not code-signed yet.
 
 - **1.3.5** Setup now finds CatsEyeXI VanaCore profiles without a start script or bootloader.
   Scan the client or its Vanacore folder. Setup explains why DX12, DX11 and DX9 cannot load Clarity.

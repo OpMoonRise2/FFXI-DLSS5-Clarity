@@ -19,6 +19,9 @@ class Clarity {
                 var ps = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
     #if LOCAL_TEST
                     "-NoProfile -STA -File " + Quote(ui));
+#elif UNSIGNED_RELEASE
+                    // Unsigned public build: Windows 11 defaults to Restricted, and the extracted scripts carry the download mark.
+                    "-NoProfile -STA -ExecutionPolicy Bypass -File " + Quote(ui));
 #else
                     "-NoProfile -STA -ExecutionPolicy AllSigned -File " + Quote(ui));
 #endif
