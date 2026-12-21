@@ -449,7 +449,7 @@ try {
     & $setup -Action Install -Target $pol -Windower $rw | Out-Null
     Assert ((Get-Content -Raw (Join-Path $rw 'settings.xml')) -match '<supersampling>1.6</supersampling>' -and (Get-Content -Raw "$pol\ReShade.ini") -match 'FilterResolutionWidth=3072' -and (Get-Content -Raw "$pol\ReShade.ini") -match 'FilterResolutionHeight=1728') 'windower retail: supersampling set, depth filter 3072x1728'
     $chk = (& $setup -Action Check -Target $pol) -join "`n"
-    Assert ($chk -notmatch 'Windower profile' -and $chk -notmatch 'NEEDED') 'windower retail: without -Windower no Windower settings are assumed'
+    Assert ($chk -notmatch 'Windower profile' -and $chk -notmatch 'NEEDED') ("windower retail: without -Windower no Windower settings are assumed`n" + $(if ($chk -match 'Windower profile|NEEDED') { $chk } else { '' }))
     # Upgrading on retail with a plain Install.cmd (no -Windower) must not swap the Windower build back to stock
     Assert ($chk -match 'Windower build of ReShade is already installed here, so Install keeps it') 'windower retail: Check says the Windower build is kept without -Windower'
     & $setup -Action Install -Target $pol | Out-Null
