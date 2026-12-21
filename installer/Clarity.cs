@@ -48,7 +48,8 @@ class Clarity {
                 Process.Start(new ProcessStartInfo(Application.ExecutablePath,a[0]+" "+Quote(exe)+" "+Quote(profile)){UseShellExecute=true,Verb="runas"});
                 return 0;
             }
-            var start=new ProcessStartInfo(exe,profile.Length==0?"":(wind?"-p=":"")+Quote(profile));
+            // Windower opens its profile list when no -p is given, so the default profile is passed as -p="".
+            var start=new ProcessStartInfo(exe,wind?"-p="+Quote(profile):profile.Length==0?"":Quote(profile));
             if(!Path.GetExtension(exe).Equals(".exe",StringComparison.OrdinalIgnoreCase)) {
                 if(profile.Length!=0 || exe.Contains("%") || !(exe.EndsWith(".bat",StringComparison.OrdinalIgnoreCase)||exe.EndsWith(".cmd",StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("Unsupported launcher.");
                 start.FileName=Path.Combine(Environment.SystemDirectory,"cmd.exe");
