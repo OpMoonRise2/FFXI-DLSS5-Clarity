@@ -59,14 +59,15 @@ try {
     Remove-Item -LiteralPath $lnk,"$testRoot\Clarity Alts - OFF.lnk"
     'PASS Install.cmd makes the same main and OFF shortcuts'
     'PASS Windower main link starts ClarityOff.exe --main and is replaced on reinstall'
-    # VanaCore: Setup hands the picked profile to the installer, which finds the game folder and 3D size in it.
+    # VanaCore: Setup hands the picked profile to the installer, which reads the game folder and 3D size from it.
+    # A runner without an RTX card stops at the NEEDED lines, so this looks for the ones the profile causes.
     $null=New-Item -ItemType Directory -Path "$testRoot\Game"
     [IO.File]::WriteAllText("$testRoot\Game\FFXiMain.dll",'')
-    @('[client]','ffxi=Game','[graphics]','renderer=d3d8','[ffxi]','resolution.background=3072x3072')|Set-Content "$testRoot\vanacore.one.ini"
+    @('[client]','ffxi=Game','[graphics]','renderer=d3d8','[ffxi]','resolution.background=auto')|Set-Content "$testRoot\vanacore.one.ini"
     @('[client]','ffxi=Game','[graphics]','renderer=d3d12')|Set-Content "$testRoot\vanacore.two.ini"
     Select-Client "$testRoot\VanaCore.exe" 'vanacore.one.ini'
     Run-Setup Check
-    if($log.Text -notmatch 'VanaCore: FFXI loads Direct3D 8 from .*\\Game' -or $log.Text -notmatch '3072x3072'){throw $log.Text}
+    if($log.Text -notmatch "NEEDED: This VanaCore profile's background resolution is 'auto'" -or $log.Text -match 'FFXiMain.dll\) of this'){throw $log.Text}
     if((Add-OffShortcuts $testRoot 'vanacore.one.ini') -notmatch 'Options > Restore'){throw 'VanaCore start text'}
     Select-Client "$testRoot\VanaCore.exe" 'vanacore.two.ini'
     $said='';try{Run-Setup Check}catch{$said=$_.Exception.Message}
