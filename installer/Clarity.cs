@@ -20,6 +20,9 @@ class Clarity {
                     "-NoProfile -STA -ExecutionPolicy Bypass -File " + Quote(ui));
                 ps.UseShellExecute=false;
                 ps.CreateNoWindow=true;
+                // Started from PowerShell 7, the inherited PSModulePath makes Windows PowerShell load the 7.x
+                // Utility module, which fails, and Get-FileHash disappears. Let 5.1 build its own path.
+                ps.EnvironmentVariables.Remove("PSModulePath");
                 using(var p=Process.Start(ps)) {
                     p.WaitForExit();
                     if(p.ExitCode!=0) throw new Exception("Setup could not start. Check Windows PowerShell and extract the entire package.");

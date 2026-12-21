@@ -174,6 +174,7 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
             throw 'This game already uses the Windower build. Update through Windower, then use Options > Shortcuts to preserve the keyboard fix.'
         }
         if(!$Quick -and [Windows.Forms.MessageBox]::Show("Install Clarity for $($label.Text)? Existing game files will be backed up.",'Clarity','YesNo') -ne 'Yes'){return}
+        $log.AppendText("`r`n")
         & "$PSScriptRoot\Setup.ps1" @params -Action Install | ForEach-Object {$log.AppendText("$_`r`n")}
         if($log.Text -notmatch '(?m)^Installed\. Backup:'){throw 'Setup did not finish.'}
         $summary.Text='Clarity installed'
