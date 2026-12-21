@@ -237,7 +237,8 @@ foreach($pair in @(@('d3d8.dll','dgVoodoo'),@('dxgi.dll','ReShade'),@('host64\dx
         elseif($pair[0] -eq 'd3d8.dll' -and $hash -in $crashingD3d8){$replacedWrappers.Add('Existing d3d8.dll is dgVoodoo 2.87.2 (shipped by Clarity 1.2.x), which crashes on start-up on some RTX 50 PCs: Install replaces it with dgVoodoo 2.87.5 (backed up; Restore.cmd puts it back).')}
         else{
             $v=(Get-Item -LiteralPath $p).VersionInfo
-            if($v.ProductName -eq $pair[1]){$replacedWrappers.Add("Existing $($pair[0]) is $($pair[1]) $($v.ProductVersion), not the tested build: Install replaces it with the tested one (backed up; Restore.cmd puts it back).")}
+            if($pair[0] -eq 'dxgi.dll' -and $hash -eq '569CD526A593B58240EC38C2184FC3D4B6BB5DD7F7C0E04D449735B100650871'){$replacedWrappers.Add('Existing dxgi.dll is the withdrawn Windower build from Clarity 1.3.4/1.3.5: Install replaces it with the stock ReShade and keeps no copy of it.')}
+            elseif($v.ProductName -eq $pair[1]){$replacedWrappers.Add("Existing $($pair[0]) is $($pair[1]) $($v.ProductVersion), not the tested build: Install replaces it with the tested one (backed up; Restore.cmd puts it back).")}
             else{$problems.Add("Existing $($pair[0]) is not $($pair[1]), so it belongs to another graphics wrapper or mod and is never overwritten. Move it out of $root (keep a copy to switch back), then run Check.cmd again.")}
         }
     }
