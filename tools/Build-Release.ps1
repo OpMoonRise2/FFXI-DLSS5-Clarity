@@ -23,6 +23,8 @@ param(
     [string]$Version = '1.3.6-rc1',
     [switch]$TestOnly,
     [switch]$StageForSigning,
+    # Public build without code signing (until SignPath signs releases): scripts run with -ExecutionPolicy Bypass.
+    [switch]$Unsigned,
     [string]$SigningMetadata,
     [string]$SigningLibrary,
     [string]$Publisher,
@@ -31,8 +33,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 if($Version -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?$' -or $Version -match '^1\.3\.[45]($|-)'){throw 'Use a new candidate version.'}
-if($TestOnly -and $StageForSigning){throw 'Choose TestOnly or StageForSigning.'}
-if(!$TestOnly -and !$StageForSigning -and (!$SigningMetadata -or !$SigningLibrary -or !$Publisher)){throw 'Public signing configuration required. TestOnly creates no ZIP.'}
+if(@($TestOnly,$StageForSigning,$Unsigned | Where-Object {$_}).Count -gt 1){throw 'Choose one of TestOnly, StageForSigning or Unsigned.'}
+if(!$TestOnly -and !$StageForSigning -and !$Unsigned -and (!$SigningMetadata -or !$SigningLibrary -or !$Publisher)){throw 'Public signing configuration required. TestOnly creates no ZIP.'}
 $name = "FFXI-DLSS5-Clarity-$Version"
 if($TestOnly){$name+='-TEST-ONLY'}
 $out  = Join-Path $repo "dist\$name"
@@ -103,7 +105,18 @@ $notices = 'OptiScaler-GPL.txt','Feeder-MIT.txt','dlss5-bridge-MIT.txt','MinHook
            'REST-LICENSE.txt','VORT-MIT.txt','RenoDX_ATTRIBUTION.txt','dgVoodoo-readme.html'
 foreach ($n in $notices) { if (!(Test-Path -LiteralPath (Join-Path $out "licenses\$n"))) { throw "Licence guard: licenses\$n is missing from the release." } }
 
-& "$PSScriptRoot\Build-Setup.ps1" -OutputFolder $out -TestOnly:$TestOnly
+& "$PSScriptRoot\Build-Setup.ps1" -OutputFolder $out -TestOnly:$TestOnly -Unsigned:$Unsigned
+if($TestOnly -or $Unsigned){
+    # Unsigned scripts cannot run under AllSigned.
+    foreach($cmd in Get-ChildItem -LiteralPath $out -Filter *.cmd){
+        $t=[IO.File]::ReadAllText($cmd.FullName)
+        [IO.File]::WriteAllText($cmd.FullName,$t.Replace('-ExecutionPolicy AllSigned','-ExecutionPolicy Bypass'))
+    }
+}
+if($Unsigned){
+    & "$PSScriptRoot\Complete-Release.ps1" -Folder $out -Version $Version -ForkCommit $ForkCommit -Unsigned
+    return
+}
 if($StageForSigning){
     # The first-party files are signed outside this machine (SignPath, from the GitHub build). Complete-Release.ps1
     # then checks the signatures, writes the manifest and makes the ZIP.

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OutputFolder,[switch]$TestOnly)
+param([Parameter(Mandatory)][string]$OutputFolder,[switch]$TestOnly,[switch]$Unsigned)
 $ErrorActionPreference='Stop'
 $src=Join-Path $PSScriptRoot '..\installer'
 $exe=Join-Path $OutputFolder 'Clarity Setup.exe'
@@ -6,6 +6,9 @@ $flags=@()
 if($TestOnly){
     if((Split-Path $OutputFolder -Leaf) -notlike '*-TEST-ONLY'){throw 'Local build requires a test directory.'}
     $flags+= '/define:LOCAL_TEST'
+}elseif($Unsigned){
+    # Unsigned public build: the scripts carry no signature, so Setup cannot require AllSigned.
+    $flags+= '/define:UNSIGNED_RELEASE'
 }
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" @flags /nologo /target:winexe /optimize+ "/win32icon:$src\Artwork\Clarity.ico" "/out:$exe" "$src\Clarity.cs"
 if($LASTEXITCODE){throw 'Clarity Setup compilation failed'}
