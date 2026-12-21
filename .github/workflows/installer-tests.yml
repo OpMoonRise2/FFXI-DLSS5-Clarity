@@ -48,6 +48,7 @@ jobs:
           }
           $pkg = (Get-ChildItem dist -Directory)[0].FullName
           & .\tools\Test-SetupUI.ps1 -Package $pkg
+          & .\tools\Test-MultiboxMatrix.ps1 -Package $pkg
           & .\tools\Test-Installer.ps1 -Package $pkg -NvidiaDir $nv.FullName
           # Test-Installer.ps1 throws on the first FAIL; reaching here means every test passed. A native tool it ran
           # (CollectLogs' cases) can leave a non-zero $LASTEXITCODE behind, which would fail the step otherwise.

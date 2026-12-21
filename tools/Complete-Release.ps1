@@ -22,7 +22,7 @@ function Hash($p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash }
 
 if(!$Unsigned -and !$PublisherPattern){throw 'PublisherPattern is required for a signed build.'}
 # Same list as Sign-Installer.ps1 and .signpath/artifact-configuration.xml.
-if(!$Unsigned){foreach($name in 'Clarity Setup.exe','ClaritySetup.ps1','Detection.ps1','Options.ps1','Runtime.ps1','Setup.ps1','CollectLogs.ps1'){
+if(!$Unsigned){foreach($name in 'Clarity Setup.exe','ClaritySetup.ps1','Detection.ps1','Options.ps1','Runtime.ps1','Shortcuts.ps1','Setup.ps1','CollectLogs.ps1'){
     $file = Join-Path $Folder $name
     if(!(Test-Path -LiteralPath $file)){throw "Missing first-party file: $name"}
     $sig = Get-AuthenticodeSignature -LiteralPath $file

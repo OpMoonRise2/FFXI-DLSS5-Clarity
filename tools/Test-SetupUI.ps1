@@ -35,7 +35,9 @@ try {
     $link=New-GameLink $testRoot $testRoot $bat '' $true 'Probe'
     $saved=$shell.CreateShortcut($link)
     $p=Start-Process -FilePath $saved.TargetPath -ArgumentList $saved.Arguments -WindowStyle Hidden -Wait -PassThru
-    $result=Get-Content "$testRoot\result.txt"
+    # ClarityOff.exe exits as soon as it has started its child: wait for the child to finish writing.
+    $result=@();$until=(Get-Date).AddSeconds(20)
+    while(@($result).Count -lt 3 -and (Get-Date) -lt $until){Start-Sleep -Milliseconds 200;$result=@(Get-Content "$testRoot\result.txt" -ErrorAction SilentlyContinue)}
     if($result -notcontains "RESHADE_BASE_PATH_OVERRIDE=$testRoot\FFXI-Clarity-multibox\off" -or $result -notcontains 'RESHADE_DISABLE_INPUT_HOOK=1' -or $result -notcontains 'RESHADE_DISABLE_NETWORK_HOOK=1'){throw 'Override missing'}
     'PASS child received all three overrides'
     '<settings><profile name=""><executable>xiloader.exe</executable><width>1280</width><height>720</height></profile></settings>' | Set-Content "$testRoot\settings.xml"
@@ -50,6 +52,12 @@ try {
     $again=New-GameLink $testRoot $testRoot "$testRoot\Windower.exe" 'Main' $false 'Main' -WindowerMain
     if($again -ne $lnk){throw 'Windower main link not reusable on reinstall'}
     Remove-Item -LiteralPath $lnk
+    $said=@(Add-WindowerLinks $testRoot $testRoot "$testRoot\Windower.exe" @('Main') @('Alts'))
+    $off=$shell.CreateShortcut("$testRoot\Clarity Alts - OFF.lnk")
+    if(!(Test-Path -LiteralPath $lnk) -or $off.Arguments -ne ('--off "'+"$testRoot\Windower.exe"+'" "Alts"') -or ($said -join ' ') -notmatch 'Clarity Main - Windower.*Clarity Alts - OFF' -or $said -match 'WARNING'){throw "Install.cmd links: $said"}
+    if((Get-MainStart 'Main') -notmatch 'Clarity Main - Windower'){throw 'Main start text'}
+    Remove-Item -LiteralPath $lnk,"$testRoot\Clarity Alts - OFF.lnk"
+    'PASS Install.cmd makes the same main and OFF shortcuts'
     'PASS Windower main link starts ClarityOff.exe --main and is replaced on reinstall'
     # Multibox: after installing on Main, Setup offers one OFF desktop shortcut per other profile on the same game.
     '<settings><profile name="Main"><executable>xiloader.exe</executable></profile><profile name="Alts"><executable>xiloader.exe</executable></profile><profile name="Healer"><executable>xiloader.exe</executable></profile><profile name="Elsewhere"><executable>other\xiloader.exe</executable></profile></settings>' | Set-Content "$testRoot\settings.xml"

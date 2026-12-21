@@ -1,39 +1,14 @@
 param([switch]$TestOnly)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Detection.ps1"
+. "$PSScriptRoot\Shortcuts.ps1"
 . "$PSScriptRoot\Options.ps1"
 . "$PSScriptRoot\Runtime.ps1"
 $script:runtimeChoices=@{}
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 # Get-Choices (the saved profiles of a launcher) is in Detection.ps1.
-function New-GameLink($folder,$root,$file,$profile,$disabled,$label,[switch]$NoReplace,[switch]$WindowerMain){
-    $name=[IO.Path]::GetFileNameWithoutExtension($file)
-    if($name -eq 'VanaCore' -and $profile){throw 'VanaCore profiles start from your launcher (for example the CatsEyeXI launcher), which logs in for them. Setup cannot make a shortcut for one.'}
-    $mode=if($disabled){'OFF'}elseif($WindowerMain){'Windower'}else{'ON'}
-    $link=Join-Path $folder (("Clarity $label - $name - $mode" -replace '[\\/:*?"<>|]','_')+'.lnk')
-    
-    if($NoReplace){$link=Join-Path $folder (("Clarity $label - $mode" -replace '[\\/:*?"<>|]','_')+'.lnk')}
-    if($WindowerMain){$link=Join-Path $folder (("Clarity $label - Windower" -replace '[\\/:*?"<>|]','_')+'.lnk')}
-    $obj=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
-    if(Test-Path -LiteralPath $link){
-        if($NoReplace){throw "A shortcut already has this name. Choose another name."}
-        if($obj.Description -notlike "Clarity $mode *" -or $obj.WorkingDirectory -ne (Split-Path $file)){throw "Existing shortcut belongs to another setup. Choose a different set name. $link"}
-        $obj.Arguments=''
-    }
-    $obj.WorkingDirectory=Split-Path $file
-    $obj.IconLocation="$file,0"
-    if($disabled -or $WindowerMain){
-        $obj.TargetPath="$root\FFXI-Clarity-multibox\ClarityOff.exe"
-        $obj.Arguments=$(if($WindowerMain){'--main'}else{'--off'})+' "'+$file+'" "'+$profile+'"'
-    }else{
-        $obj.TargetPath=$file
-        if($profile){$obj.Arguments=$(if($name -eq 'Windower'){'-p='}else{''})+'"'+$profile+'"'}
-    }
-    $obj.Description="Clarity $mode  $profile"
-    $obj.Save()
-    $link
-}
+# New-GameLink (desktop shortcuts) is in Shortcuts.ps1.
 # Multibox: after installing on the main profile, offer one OFF desktop shortcut for every other saved profile
 # that starts the same game. Those windows then run without Clarity. Names do not matter (Main/Alts is only an example).
 $script:desktopFolder=[Environment]::GetFolderPath('DesktopDirectory')
@@ -50,8 +25,13 @@ function Get-OtherProfiles($main){
         try{if((Resolve-Game $client.Text $p) -eq $game.Text){$p}}catch{continue}
     }
 }
+# How the main is started: Windower mains only keep their keys right through their own shortcut.
+function Get-MainStart($main){
+    if($client.Text -like '*\Windower.exe'){return "Start your main with Clarity $(Get-ProfileTitle $main) - Windower."}
+    'Start your main as usual.'
+}
 function Add-OffShortcuts($root,$main){
-    if($client.Text -like '*\VanaCore.exe'){return 'Start the game from your launcher as usual.'}
+    if($client.Text -match '\\VanaCore[^\\]*$'){return 'Start the game from your launcher as usual. Before you change the renderer back, undo Clarity with Options > Restore.'}
     $others=@(Get-OtherProfiles $main)
     if(!$others.Count){return 'Playing more accounts on this same profile? Options > Shortcuts makes a Clarity OFF shortcut for them.'}
     if(![IO.File]::Exists("$root\FFXI-Clarity-multibox\ClarityOff.exe")){return 'Options > Shortcuts makes Clarity OFF shortcuts for your other accounts.'}
@@ -60,7 +40,7 @@ function Add-OffShortcuts($root,$main){
     $names=@($others|ForEach-Object {'Clarity '+(Get-ProfileTitle $_)+' - OFF'})
     if(!$todo.Count){return "Start your other accounts with $($names -join ', ') on your desktop."}
     $list=@($todo|ForEach-Object {Get-ProfileTitle $_}) -join ', '
-    if((Confirm-Setup "Do you play more than one account?`r`n`r`nSetup can add a desktop shortcut that starts $list with Clarity off. Use it for every extra account and start your main as usual.`r`n`r`nAdd the shortcut?") -ne 'Yes'){return 'No shortcut added. Options > Shortcuts can add one later.'}
+    if((Confirm-Setup "Do you play more than one account?`r`n`r`nSetup can add a desktop shortcut that starts $list with Clarity off. Use it for every extra account. $(Get-MainStart $main)`r`n`r`nAdd the shortcut?") -ne 'Yes'){return 'No shortcut added. Options > Shortcuts can add one later.'}
     foreach($p in $todo){$null=New-GameLink $script:desktopFolder $root $client.Text $p $true (Get-ProfileTitle $p) -NoReplace}
     "Start every extra account with $($names -join ', ') on your desktop."
 }
@@ -127,6 +107,7 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
         if($renderer -ne 'd3d8'){throw "VanaCore draws this profile with its own renderer (renderer=$renderer), so the game never loads Clarity's files and installing would change nothing. Use VanaCore's built-in DLSS (/vana, DLSS panel), or choose the DirectX 8 renderer (renderer=d3d8) for this profile in your launcher and run Setup again."}
     }
     $params=@{Target=$root;GuidedFiles=$script:runtimeChoices.Clone()}
+    if([IO.Path]::GetFileName($client.Text) -match '^VanaCore.*\.(exe|bat|cmd)$'){$vanaIni=Get-VanaCoreIni $client.Text $main;if(!$vanaIni){$vanaIni='vanacore.ini'};$params.VanaCoreIni=Join-Path (Split-Path $client.Text) $vanaIni}
     if($client.Text -like '*\Windower.exe'){
         $params.Windower=Split-Path $client.Text
         # Only the main profile gets the Windower changes. Other profiles stay as they are and start with Clarity off
@@ -188,7 +169,7 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
             $mainLink=New-GameLink $script:desktopFolder $root $client.Text $main $false (Get-ProfileTitle $main) -WindowerMain
             $how.Text="Start your main with $([IO.Path]::GetFileNameWithoutExtension($mainLink)) on your desktop (it keeps Windower console text and binds out of the game). "+(Add-OffShortcuts $root $main)
         }else{
-            $how.Text='Start your main with your usual launcher. '+(Add-OffShortcuts $root $main)
+            $how.Text=$(if($client.Text -match '\\VanaCore[^\\]*$'){(@($report -match '^VanaCore: turn' -replace '^VanaCore: t','T') -join ' ')+' '}else{'Start your main with your usual launcher. '})+(Add-OffShortcuts $root $main)
         }
     }
 }

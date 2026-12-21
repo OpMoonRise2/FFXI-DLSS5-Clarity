@@ -124,7 +124,8 @@ Releases are not code-signed yet: if Windows shows "Windows protected your PC", 
   Setup does not fetch DLLs or search Downloads and other profiles for them.
 - **Several accounts?** Pick the profile of your main character. After installing, if other saved profiles start
   the same game (for example `Alts`), Setup asks once whether to add a **Clarity Alts - OFF** desktop shortcut.
-  Start every extra account with it; start your main as usual. See [Multiboxing](#multiboxing-clarity-on-the-main-window-only).
+  Start every extra account with it. On Windower, start your main with **Clarity <profile> - Windower**; with other
+  launchers start it as usual. See [Multiboxing](#multiboxing-clarity-on-the-main-window-only).
 - **Options**: more desktop shortcuts (ON or OFF, named after the profile), importing the two NVIDIA files
   yourself, and **Restore** for any backup it finds.
 - On Windower, Setup makes the **Clarity <profile> - Windower** desktop shortcut for your main: start the main
@@ -198,10 +199,28 @@ What is different from a loader install:
 
 Windower on retail: see [Windower 4](#windower-4); the game-folder copy above is made there too.
 
+## VanaCore (CatsEyeXI)
+
+Not confirmed in game yet. Clarity can only load while VanaCore's renderer is **DirectX 8 (game's)**. On DirectX 12,
+11 and 9 VanaCore draws the game itself and Clarity cannot work there: use VanaCore's built-in DLSS instead
+(`/vana`, DLSS panel). While you are on DirectX 8, VanaCore's own DirectX 12 effects are off.
+
+1. In your launcher set the renderer to **DirectX 8**, the background resolution to a fixed size larger than your
+   window (for example 4096x4096), and bump mapping on. Close the game.
+2. Run **Clarity Setup.exe**, click **VanaCore** and pick your profile. Or extract the package into the folder that
+   holds `VanaCore.exe` and run `Check.cmd`, then `Install.cmd` (`-VanaCoreIni vanacore.<id>.ini` picks a profile).
+3. Start the game from your launcher as usual.
+
+ReShade and `host64\` go beside `VanaCore.exe`; dgVoodoo's `d3d8.dll` and `dgVoodoo.conf` go into the
+`FINAL FANTASY XI` folder the profile uses, because the game looks for `d3d8.dll` there. Other launchers that use that
+same folder get dgVoodoo too. **Before you go back to DirectX 12, undo the install** (Clarity Setup, **Options >
+Restore**, or `Restore.cmd`). There is no Clarity OFF shortcut for VanaCore.
+
 ## Windower 4
 
 Windower 4 works on private servers and on retail. Close the Windower launcher and the game first.
 
+- **Every install** puts a **Clarity <profile> - Windower** shortcut on your desktop. Always start your main from it.
 - **Private server:** extract the package into the folder holding the loader your Windower profile starts
   (the profile's executable is, for example, `bootloader\xiloader.exe`). When that folder sits inside the
   Windower folder it is found by itself: run `Check.cmd` and `Install.cmd` as usual. Otherwise pass Windower's
@@ -229,7 +248,7 @@ resolution or supersampling in the Windower launcher, run `Install.cmd` again so
 The original `settings.xml` is also kept in the backup folder as `windower-settings.xml`.
 
 **Keys on Windower:** start your main from the **Clarity <profile> - Windower** desktop shortcut that Clarity Setup
-makes (Options > Shortcuts adds one later). It asks for administrator rights like Windower does, then starts Windower
+and `Install.cmd` make (Options > Shortcuts in Clarity Setup makes it again). It asks for administrator rights like Windower does, then starts Windower
 with `RESHADE_DISABLE_INPUT_HOOK=1`, a switch built into the stock ReShade: ReShade leaves the window's keyboard and
 mouse alone. Without it, Windower's console text also landed in the game's chat line and Windower binds leaked to the
 game (a Ctrl+Space bind opened chat): Windower keeps FFXI's own keyboard hook out of the game by checking who calls
@@ -261,7 +280,10 @@ history. Picking other shader hashes only moves the problem.
 1. In Clarity Setup click your launcher, select your **main** profile and click **Install selected**.
 2. Setup asks whether to add a **Clarity Alts - OFF** desktop shortcut (one per other profile on the same game).
    Click **Yes**.
-3. Start your main from your launcher as usual. Start each extra account with **Clarity Alts - OFF**, once per
+3. **Windower:** start your main with the **Clarity <profile> - Windower** shortcut Setup put on your desktop, every
+   time. Started from the Windower launcher, console text and key binds reach the game again.
+   **Ashita:** start your main as usual.
+4. Start each extra account with **Clarity Alts - OFF**, once per
    account. Windows may ask for administrator access first, because Windower runs as administrator.
 
 That's all: no add-ons, init scripts or extra profiles to set up. Only the main profile's Windower settings
@@ -285,8 +307,9 @@ Install.cmd -Windower "C:\Windower4" -OffProfile "Alts"
 
 (Several profiles: `-OffProfile "Alts,Mule"`.) The installer then:
 
-- writes `FFXI-Clarity-multibox\Start Alts - Clarity off.cmd`. Start that profile with it (make a desktop shortcut
-  to it); start your main profile from the Windower launcher as before.
+- puts **Clarity Main - Windower** and **Clarity Alts - OFF** on your desktop, the same two shortcuts Clarity Setup
+  makes. Always start your main with the first and every extra account with the second.
+- also writes `FFXI-Clarity-multibox\Start Alts - Clarity off.cmd`, which does the same as the OFF shortcut.
 - leaves the `Alts` profile out of the Windower changes: its supersampling and bump mapping stay as they are, and
   its window size no longer has to give the same 3D size as the main profile's. Without `-OffProfile`, two
   profiles with different sizes in one folder are refused, because ReShade's depth filter can match only one.
@@ -320,7 +343,8 @@ to the game it starts. A `BasePath` line under `[INSTALL]` in your own `ReShade.
 
 ## What the installer changes
 
-It works only inside the bootloader folder it is pointed at (by default, the bootloader the package folder sits in).
+It works only inside the bootloader folder it is pointed at (by default, the bootloader the package folder sits in),
+plus `d3d8.dll` and `dgVoodoo.conf` in the `FINAL FANTASY XI` folder on retail and VanaCore.
 
 - **Wrappers: installed if missing, kept if identical, replaced if another build:** `d3d8.dll` (dgVoodoo 2.87.5;
   2.87.2, which 1.2.x shipped, is replaced), `dxgi.dll` and `host64\dxgi.dll` (ReShade, the stock build on every launcher). Another dgVoodoo or ReShade
@@ -396,6 +420,11 @@ It works only inside the bootloader folder it is pointed at (by default, the boo
 Frame generation (e.g. Lossless Scaling) is separate and not configured by this package.
 
 ## Changes
+
+- **Unreleased** VanaCore on DirectX 8: dgVoodoo now also goes into the `FINAL FANTASY XI` folder, where the game looks
+  for it (1.3.6 put it only beside `VanaCore.exe`, where it was never loaded), the depth filter follows the profile's
+  background resolution, and a profile is read on its own, as VanaCore does. Windower: `Install.cmd` makes the
+  **Clarity <profile> - Windower** and OFF desktop shortcuts too, and the multibox steps say to start the main from it.
 
 - **1.3.6** Replaces the withdrawn 1.3.4 and 1.3.5. Windower uses the stock ReShade again: start your main from
   the **Clarity <profile> - Windower** desktop shortcut, which keeps Windower console text and binds out of the game

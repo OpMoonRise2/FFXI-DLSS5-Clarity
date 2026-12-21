@@ -31,7 +31,7 @@ try {
     Require ($d8.Count -eq 1 -and $d8[0].Game -eq "$v\VanaCore.exe" -and $d8[0].Renderer -eq 'd3d8') 'd3d8 profile found and its renderer read'
     $lsb=@($items|Where-Object Path -like '*.bat')
     Require ($lsb.Count -eq 1 -and $lsb[0].Game -eq "$v\xiloader-3.0.0.exe" -and $lsb[0].Renderer -eq 'd3d12') 'Start script keeps its bootloader and reads the renderer of the ini it passes'
-    Require ((Get-VanaCoreRenderer "$v\VanaCore.exe" 'vanacore.none.ini') -eq 'd3d12') 'A profile without renderer falls back to vanacore.ini'
+    Require ((Get-VanaCoreRenderer "$v\VanaCore.exe" 'vanacore.none.ini') -eq 'd3d8') 'A profile without renderer is on VanaCore default d3d8: vanacore.ini is not read with --ini'
     Remove-Item "$v\vanacore.ini"
     Require ((Get-VanaCoreRenderer "$v\VanaCore.exe" 'vanacore.none.ini') -eq 'd3d8') 'No renderer anywhere means VanaCore default d3d8'
     # Scan folder on the client root or on the Vanacore folder itself finds the same profiles.

@@ -16,6 +16,7 @@ Copy-Item -LiteralPath $exe -Destination "$OutputFolder\payload\FFXI-Clarity-mul
 Copy-Item -LiteralPath "$src\ClaritySetup.ps1" -Destination $OutputFolder
 Copy-Item -LiteralPath "$src\Detection.ps1" -Destination $OutputFolder
 Copy-Item -LiteralPath "$src\Options.ps1" -Destination $OutputFolder
+Copy-Item -LiteralPath "$src\Shortcuts.ps1" -Destination $OutputFolder
 Copy-Item -LiteralPath "$src\Artwork" -Destination $OutputFolder -Recurse -Force
 Copy-Item -LiteralPath "$src\Runtime.ps1" -Destination $OutputFolder
 

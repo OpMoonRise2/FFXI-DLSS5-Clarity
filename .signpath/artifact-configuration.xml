@@ -11,6 +11,7 @@
       <include path="ClaritySetup.ps1" />
       <include path="Detection.ps1" />
       <include path="Options.ps1" />
+      <include path="Shortcuts.ps1" />
       <include path="Runtime.ps1" />
       <include path="Setup.ps1" />
       <include path="CollectLogs.ps1" />

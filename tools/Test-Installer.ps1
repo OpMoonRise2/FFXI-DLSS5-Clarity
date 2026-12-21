@@ -597,6 +597,50 @@ if ($OldD3d8) {
     Assert ((Hash "$o2\d3d8.dll") -eq $old) 'dgVoodoo 2.87.2: restore puts it back'
 } else { 'SKIP: dgVoodoo 2.87.2 upgrade (pass -OldD3d8)' }
 
+# VanaCore on the game's own Direct3D 8: ReShade beside VanaCore.exe, dgVoodoo in the FINAL FANTASY XI folder (its
+# FFXiMain.dll is loaded by full path, which looks for d3d8.dll there), the 3D size from the profile ini.
+function VanaFixture($n, [string[]]$ini) {
+    $v = Fixture "$n\Vanacore"; [IO.File]::WriteAllText((Join-Path $v 'VanaCore.exe'), 'not a real exe')
+    $g = Join-Path $root "$n\Game\FINAL FANTASY XI"; New-Item -ItemType Directory $g -Force | Out-Null; [IO.File]::WriteAllText((Join-Path $g 'FFXiMain.dll'), 'not a real dll')
+    [IO.File]::WriteAllLines("$v\vanacore.aaaa.ini", $ini, [Text.Encoding]::Unicode)
+    @{ Dir = $v; Game = $g; Ini = "$v\vanacore.aaaa.ini" }
+}
+$d8 = '[client]','ffxi=..\Game\FINAL FANTASY XI','[graphics]','renderer=d3d8','[ffxi]','resolution.game=2560x1440','resolution.background=3072x3072'
+$pd3d8 = Hash (Join-Path $Package 'payload\d3d8.dll')
+$vc = VanaFixture 'vanacore d3d8' $d8
+$chk = (& $setup -Action Check -Target $vc.Dir) -join "`n"
+Assert ($chk -match 'VanaCore: FFXI loads Direct3D 8 from .*Game\\FINAL FANTASY XI' -and $chk -match 'depth filter: Install sets 3072x3072' -and $chk -match 'turn bump mapping on' -and $chk -notmatch 'NEEDED|Windower on retail') 'vanacore: game folder and 3D size read from the profile (UTF-16 ini)'
+& $setup -Action Install -Target $vc.Dir -VanaCoreIni $vc.Ini | Out-Null
+Assert ((Hash "$($vc.Game)\d3d8.dll") -eq $pd3d8 -and (Get-Content -Raw "$($vc.Game)\dgVoodoo.conf") -match 'OutputAPI=d3d11_fl11_0' -and (Test-Path "$($vc.Dir)\dxgi.dll") -and !(Test-Path "$($vc.Game)\dxgi.dll")) 'vanacore: dgVoodoo in the game folder, ReShade beside VanaCore.exe'
+Assert ((Get-Content -Raw "$($vc.Dir)\ReShade.ini") -match 'FilterResolutionWidth=3072') 'vanacore: depth filter follows the profile'
+Assert (!(Get-ChildItem $vc.Game -Filter 'FFXI-Clarity-write-test-*')) 'vanacore: write test leaves nothing behind'
+$bk = (Get-ChildItem $vc.Dir -Directory -Filter 'FFXI-Clarity-backup-*').FullName
+& $setup -Action Restore -Target $vc.Dir -Backup $bk | Out-Null
+Assert (!(Test-Path "$($vc.Game)\d3d8.dll") -and !(Test-Path "$($vc.Dir)\dxgi.dll") -and (Test-Path "$($vc.Game)\FFXiMain.dll")) 'vanacore: restore takes everything out again'
+# VanaCore's own defaults: no background set is 2048x2048, no ffxi= is the install in the registry
+$vr = VanaFixture 'vanacore defaults' @('[client]','attached=0'); $global:ClarityFakePolDir = 'C:\nowhere'; $global:ClarityFakeGameDir = $vr.Game
+$chk = (& $setup -Action Check -Target $vr.Dir) -join "`n"
+Assert ($chk -match 'Install sets 2048x2048' -and $chk -notmatch 'NEEDED') 'vanacore: defaults, game folder from the registry'
+$global:ClarityFakePolDir = $null; $global:ClarityFakeGameDir = $null
+Assert (((& $setup -Action Check -Target $vr.Dir) -join "`n") -match 'NEEDED: The FINAL FANTASY XI folder') 'vanacore: game folder not found is refused'
+foreach ($case in @(@('d3d12', ($d8 -replace 'renderer=d3d8','renderer=d3d12'), 'NEEDED: VanaCore draws the game with its own renderer'), @('auto', ($d8 -replace 'background=3072x3072','background=auto-150'), "NEEDED: This VanaCore profile's background resolution is 'auto-150'"))) {
+    $vx = VanaFixture "vanacore $($case[0])" $case[1]
+    Assert (((& $setup -Action Check -Target $vx.Dir) -join "`n") -match $case[2]) "vanacore: $($case[0]) refused with the reason"
+    $refused = $false; try { & $setup -Action Install -Target $vx.Dir | Out-Null } catch { $refused = $true }
+    Assert ($refused -and !(Test-Path "$($vx.Dir)\dxgi.dll") -and !(Test-Path "$($vx.Game)\d3d8.dll")) "vanacore: $($case[0]), install writes nothing"
+}
+# Two profiles: a DX12 one beside the DX8 one is ignored; two DX8 ones with different sizes need a name
+$v2 = VanaFixture 'vanacore two' $d8
+[IO.File]::WriteAllLines("$($v2.Dir)\vanacore.bbbb.ini", ($d8 -replace 'renderer=d3d8','renderer=d3d12'))
+Assert (((& $setup -Action Check -Target $v2.Dir) -join "`n") -notmatch 'NEEDED') 'vanacore: a DX12 profile beside the DX8 one does not block it'
+[IO.File]::WriteAllLines("$($v2.Dir)\vanacore.bbbb.ini", ($d8 -replace '3072x3072','4096x4096'))
+Assert (((& $setup -Action Check -Target $v2.Dir) -join "`n") -match 'NEEDED: These VanaCore profiles draw the 3D scene at different sizes') 'vanacore: two sizes refused'
+Assert (((& $setup -Action Check -Target $v2.Dir -VanaCoreIni 'vanacore.bbbb.ini') -join "`n") -match 'Install sets 4096x4096') 'vanacore: -VanaCoreIni picks the profile'
+# A start script's bootloader in the same folder is the game process
+$vb = VanaFixture 'vanacore boot' (@('[client]','bootloader=xiloader.exe') + $d8[1..6]); [IO.File]::WriteAllText("$($vb.Dir)\xiloader.exe", 'x')
+& $setup -Action Install -Target $vb.Dir | Out-Null
+Assert ((Hash "$($vb.Game)\d3d8.dll") -eq $pd3d8) 'vanacore: bootloader profile also gets dgVoodoo in the game folder'
+
 Remove-Variable ClarityFakeGpus, ClarityFakeRegistryGpus, ClarityFakeSignature, ClarityFakePolDir, ClarityFakeGameDir, ClarityFakeFfxiReg -Scope Global
 Remove-Item $root -Recurse -Force
 'All installer tests passed.'

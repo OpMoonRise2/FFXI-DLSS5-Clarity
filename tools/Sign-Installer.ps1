@@ -12,7 +12,7 @@ foreach($path in $tool,$Library){
 $profile=Get-Content -Raw -LiteralPath $Metadata|ConvertFrom-Json
 if($profile.Endpoint -notmatch '^https://[a-z0-9-]+\.codesigning\.azure\.net/?$' -or !$profile.CodeSigningAccountName -or !$profile.CertificateProfileName){throw 'Invalid Artifact Signing metadata.'}
 # Only first-party installer files. Do not sign bundled third-party binaries.
-foreach($name in 'Clarity Setup.exe','ClaritySetup.ps1','Detection.ps1','Options.ps1','Runtime.ps1','Setup.ps1','CollectLogs.ps1'){
+foreach($name in 'Clarity Setup.exe','ClaritySetup.ps1','Detection.ps1','Options.ps1','Runtime.ps1','Shortcuts.ps1','Setup.ps1','CollectLogs.ps1'){
     $file=Join-Path $Folder $name
     if((Get-Item -LiteralPath $file).Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Linked input: $name"}
     & $tool sign /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 /dlib $Library /dmdf $Metadata $file

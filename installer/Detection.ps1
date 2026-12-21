@@ -1,8 +1,9 @@
 # VanaCore (also what the CatsEyeXI launcher starts): VanaCore.exe --ini <profile>.ini reads its settings from that
-# profile ini, then vanacore.ini. [client] bootloader names a loader (xiloader) that becomes the game process. Without
-# one, VanaCore logs in itself and starts a second VanaCore.exe as the game process, which loads PlayOnline and FFXI
-# from the [client] pol/ffxi folders: d3d8.dll and dxgi.dll then load from the VanaCore folder, not from those.
-# retail=1 starts retail PlayOnline's pol.exe from the registry (VanaCore 0.9.72 logs, 2026-12).
+# profile ini alone (vanacore.ini only without --ini). [client] bootloader names a loader (xiloader) that becomes the
+# game process. Without one, VanaCore logs in itself and starts a second VanaCore.exe as the game process. ReShade's
+# dxgi.dll loads from beside that program, but FFXiMain.dll is loaded by its full path from the [client] ffxi folder
+# (LOAD_WITH_ALTERED_SEARCH_PATH), so its d3d8.dll is looked for in the FINAL FANTASY XI folder, as on retail.
+# retail=1 starts retail PlayOnline's pol.exe from the registry (VanaCore 0.9.72 and 0.9.81 source, 2026-12).
 function Read-IniValue($path,$section,$key){
     if(![IO.File]::Exists($path)){return}
     $in=$false
@@ -19,11 +20,30 @@ function Get-VanaCoreGame($dir,$ini){
     Join-Path $dir 'VanaCore.exe'
 }
 function Get-VanaCoreSetting($dir,$ini,$section,$key){
-    foreach($file in @($ini,'vanacore.ini')){
-        if(!$file){continue}
-        $v=Read-IniValue (Join-Path $dir $file) $section $key
-        if($v){return $v}
+    if(!$ini){$ini='vanacore.ini'}
+    Read-IniValue (Join-Path $dir $ini) $section $key
+}
+# The FINAL FANTASY XI folder a VanaCore profile loads: [client] ffxi, else the install Windows knows about.
+function Get-VanaCoreGameFolder($dir,$ini){
+    $set=Get-VanaCoreSetting $dir $ini 'client' 'ffxi'
+    if($set){
+        if(![IO.Path]::IsPathRooted($set)){$set=Join-Path $dir $set}
+        $set=[IO.Path]::GetFullPath($set).TrimEnd('\')
+        if(Test-Path -LiteralPath $set -PathType Container){return $set}
     }
+    foreach($key in 'PlayOnlineUS','PlayOnlineEU','PlayOnline'){
+        $f=(Get-ItemProperty -Path "HKLM:\SOFTWARE\WOW6432Node\$key\InstallFolder" -ErrorAction SilentlyContinue).'0001'
+        if($f -and (Test-Path -LiteralPath (Join-Path $f 'FFXiMain.dll'))){return [IO.Path]::GetFullPath($f).TrimEnd('\')}
+    }
+}
+# The size VanaCore's Direct3D 8 game draws its 3D scene at, as text: "4096x4096", or "auto..." for the display's.
+function Get-VanaCoreBackground($dir,$ini){
+    $named=Get-VanaCoreSetting $dir $ini 'ffxi' 'resolution.background'
+    $w=Get-VanaCoreSetting $dir $ini 'ffxi.registry' '0003';$h=Get-VanaCoreSetting $dir $ini 'ffxi.registry' '0004'
+    $numbered=if($w -and $h){"${w}x$h"}
+    $first=(Get-VanaCoreSetting $dir $ini 'ffxi' 'registry.override') -eq '1'
+    foreach($v in $(if($first){$numbered,$named}else{$named,$numbered})){if($v){return ($v -replace '\s','').ToLowerInvariant()}}
+    '2048x2048'
 }
 # The ini a VanaCore entry runs with: the profile itself for VanaCore.exe, the one a .bat/.cmd passes otherwise.
 function Get-VanaCoreIni($path,$profile){

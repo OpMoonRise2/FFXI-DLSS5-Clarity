@@ -51,13 +51,13 @@ class Fixture {
         foreach($slot in 'Main','Alt One','Alt Two'){
             $disabled=$slot -ne 'Main'
             $pr=switch($edition){Retail {''};Windower {$slot};'VanaCore-script' {''};default {"$slot.ini"}}
-            $file=New-GameLink $dir $dir "$dir\$app" $pr $disabled $slot
+            $file=New-GameLink $dir $dir "$dir\$app" $pr $disabled $slot -WindowerMain:($edition -eq 'Windower' -and !$disabled)
             $lnk=$shell.CreateShortcut($file)
             $arg=switch($edition){Windower {"-p=$slot"};'VanaCore-script' {'--ini|vanacore.demo.ini'};default {$pr}}
             $expected+=($arg+';'+$disabled)
             if($edition -eq 'Windower' -and !$admin){
                 if($disabled){Require-Test ($lnk.Arguments -eq ('--off "'+"$dir\$app"+'" "'+$pr+'"')) 'Wrong Windower alt arguments'}
-                else{Require-Test ($lnk.Arguments -eq '-p="Main"') 'Wrong Windower main arguments'}
+                else{Require-Test ($lnk.Arguments -eq ('--main "'+"$dir\$app"+'" "Main"')) 'Wrong Windower main arguments'}
                 continue
             }
             $si=New-Object Diagnostics.ProcessStartInfo
@@ -66,10 +66,6 @@ class Fixture {
             $si.Arguments=$lnk.Arguments
             $si.UseShellExecute=$app -like '*.cmd' -and !$disabled
             $si.WindowStyle='Hidden'
-            if($edition -eq 'Windower' -and !$disabled){
-                # Candidate only. Stock ReShade input opt-out, scoped to this one probe.
-                $si.EnvironmentVariables['RESHADE_DISABLE_INPUT_HOOK']='1'
-            }
             $null=[Diagnostics.Process]::Start($si)
         }
         if($edition -eq 'Windower' -and !$admin){'PASS Windower shortcut arguments only. UAC and child environment pending.';continue}
