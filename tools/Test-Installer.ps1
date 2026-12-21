@@ -449,8 +449,22 @@ try {
     & $setup -Action Install -Target $pol -Windower $rw | Out-Null
     Assert ((Get-Content -Raw (Join-Path $rw 'settings.xml')) -match '<supersampling>1.6</supersampling>' -and (Get-Content -Raw "$pol\ReShade.ini") -match 'FilterResolutionWidth=3072' -and (Get-Content -Raw "$pol\ReShade.ini") -match 'FilterResolutionHeight=1728') 'windower retail: supersampling set, depth filter 3072x1728'
     $chk = (& $setup -Action Check -Target $pol) -join "`n"
-    Assert ($chk -notmatch 'Windower') 'windower retail: without -Windower nothing is assumed'
+    Assert ($chk -notmatch 'Windower profile' -and $chk -notmatch 'NEEDED') 'windower retail: without -Windower no Windower settings are assumed'
+    # Upgrading on retail with a plain Install.cmd (no -Windower) must not swap the Windower build back to stock
+    Assert ($chk -match 'Windower build of ReShade is already installed here, so Install keeps it') 'windower retail: Check says the Windower build is kept without -Windower'
+    & $setup -Action Install -Target $pol | Out-Null
+    Assert ((Hash "$pol\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\windower\dxgi.dll'))) 'windower retail: Install without -Windower keeps the Windower build'
     Assert (Test-Path (Join-Path $root 'retail\FINAL FANTASY XI\d3d8.dll')) 'windower retail: dgVoodoo also in the game folder'
+} finally { $global:ClarityFakePolDir = $null }
+# Retail without Windower: stock ReShade, and Check points Windower users at -Windower
+$pol2 = Fixture 'retail no windower\PlayOnlineViewer'; [IO.File]::WriteAllText((Join-Path $pol2 'pol.exe'), 'not a real exe')
+New-Item -ItemType Directory (Join-Path $root 'retail no windower\FINAL FANTASY XI') -Force | Out-Null; [IO.File]::WriteAllText((Join-Path $root 'retail no windower\FINAL FANTASY XI\FFXiMain.dll'), 'not a real dll')
+$global:ClarityFakePolDir = $pol2
+try {
+    $chk = (& $setup -Action Check -Target $pol2) -join "`n"
+    Assert ($chk -match 'Windower on retail: pass -Windower' -and $chk -notmatch 'NEEDED') 'retail: Check tells Windower users to pass -Windower'
+    & $setup -Action Install -Target $pol2 | Out-Null
+    Assert ((Hash "$pol2\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\dxgi.dll'))) 'retail: without Windower the stock ReShade build is installed'
 } finally { $global:ClarityFakePolDir = $null }
 
 # Multiboxing (rally510, 2026-11/12): one folder, a high-resolution main profile and a low-resolution alt profile.
@@ -473,6 +487,7 @@ Assert ($entry.Contains('if not exist "%~dp0off\ReShade.ini" exit /b 2') -and $e
 $off = "$($mb.Loader)\FFXI-Clarity-multibox"
 $runOff = Get-Content -Raw "$off\Run-ClarityOff.cmd"
 Assert ($runOff -match 'set "RESHADE_BASE_PATH_OVERRIDE=%~dp0off"' -and $runOff -match 'RESHADE_DISABLE_NETWORK_HOOK=1' -and $runOff.Contains("`r`n")) 'multibox: Run-ClarityOff.cmd points ReShade at off\ (CRLF)'
+Assert ($runOff.Contains('if /i "%~nx1"=="Windower.exe"') -and $runOff.Contains('IsInRole') -and $runOff.IndexOf('IsInRole') -lt $runOff.IndexOf('set "RESHADE_BASE_PATH_OVERRIDE')) 'multibox: Run-ClarityOff.cmd refuses Windower.exe without administrator rights before setting anything'
 Assert ((Get-Content -Raw "$off\off\ReShade.ini") -match '(?m)^PresetPath=\.\\Off\.ini' -and (Get-Content -Raw "$off\off\Off.ini") -match '(?m)^Techniques=\r?$') 'multibox: off\ holds an empty preset'
 Assert (!(Get-ChildItem "$off\off" -File | Where-Object { $_.Extension -in '.addon32','.addon','.fx','.fxh' })) 'multibox: off\ holds no add-ons or shaders'
 Assert ((Get-Content -Raw "$($mb.Loader)\ReShade.ini") -notmatch 'BasePath') 'multibox: the main ReShade.ini has no BasePath that would win over the override'

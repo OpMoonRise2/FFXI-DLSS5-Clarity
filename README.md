@@ -223,7 +223,10 @@ the same file with ReShade's `SetWindowsHookEx` hooks switched off. With the sto
 landed in the game's chat line and Windower binds leaked to the game (a Ctrl+Space bind opened chat). Windower keeps
 FFXI's own keyboard hook out of the game by checking who calls `SetWindowsHookEx`; ReShade hooks the same function
 in front of Windower, so the call looked like it came from ReShade and FFXI's hook went in. `Install.cmd` picks the
-build by itself; run it again after updating if you installed 1.3.3 or older on Windower.
+Windower build whenever it knows about Windower: with the loader inside the Windower folder it finds Windower by
+itself, and on **retail you pass `-Windower "C:\Windower4"`** (your Windower folder). Updating from 1.3.3 or older
+on retail Windower: run `Install.cmd -Windower "C:\Windower4"` (add `-OffProfile` if you multibox). Once the
+Windower build is installed, running `Install.cmd` again without `-Windower` keeps it.
 
 Known limits on Windower, the same as on Ashita: nameplates get the effects (FFXI draws them with the
 world's shaders), and some shadows flicker slightly.
@@ -289,7 +292,9 @@ To verify isolation, check for exactly one feed host owned by Main and the alt l
 in the off folder. A softer picture on its own cannot confirm the helper stayed off.
 
 **Other launchers (Ashita, xiloader, PlayOnline).** Put `Run-ClarityOff.cmd` in front of the command that
-starts the window, for example in a shortcut:
+starts the window, for example in a shortcut (for Windower use the `Start <profile> - Clarity off.cmd` above:
+Windower runs as administrator, and Windows drops the off setting at the administrator prompt, so
+`Run-ClarityOff.cmd` refuses `Windower.exe` unless it already runs as administrator):
 
 ```
 "C:\Ashita\bootloader\FFXI-Clarity-multibox\Run-ClarityOff.cmd" "C:\Ashita\Ashita-cli.exe" alt.ini
@@ -392,7 +397,8 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
     before Windower can filter it. Windower installs now get `payload\windower\dxgi.dll`: the shipped ReShade with
     its two `SetWindowsHookEx` exports renamed so it never hooks that function (two bytes; made by
     `tools\Patch-ReShadeForWindower.ps1`). Ashita, HorizonXI, Phoenix and plain retail keep the stock build. Run
-    `Install.cmd` again on Windower; it swaps the file (backed up).
+    `Install.cmd` again on Windower (on retail with `-Windower "<your Windower folder>"`); it swaps the file (backed
+    up). Later runs without `-Windower` keep the Windower build.
   - **Multiboxing: Clarity on the main window, off on the alts**, from one PlayOnline or loader folder. New
     `FFXI-Clarity-multibox\Run-ClarityOff.cmd` starts a launcher so the game windows it opens run without Clarity
     (no effects, no add-ons, no helper), through ReShade's `RESHADE_BASE_PATH_OVERRIDE`. Nothing on disk is
