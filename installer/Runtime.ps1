@@ -19,9 +19,22 @@ function Add-RuntimeSelection($State,[string[]]$Paths){
         $name=[IO.Path]::GetFileName($path)
         if(!$State.Spec.Hashes.ContainsKey($name)){throw "Unexpected file '$name'. Extract the archive first and choose only the two DLL names shown."}
         if($batch.ContainsKey($name)){throw "Select only one copy of $name."}
-        if(![IO.File]::Exists($path)){throw "Cannot read $name. Check Windows Security > Protection history."}
-        try{$digest=(Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash}
-        catch{throw "Cannot verify $name. Check Windows Security > Protection history. Leave protection enabled."}
+        try{
+            $stream=[IO.File]::OpenRead($path)
+            try{
+                $algorithm=[Security.Cryptography.SHA256]::Create()
+                try{$digest=[BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-','')}
+                finally{$algorithm.Dispose()}
+            }finally{$stream.Dispose()}
+        }catch{
+            $reason=$_.Exception.GetBaseException()
+            $code=$reason.HResult -band 65535
+            if($code -in 225,226){throw "Windows security blocked $name. Check Protection history and leave protection enabled."}
+            if($code -in 32,33){throw "$name is in use. Close any program writing to it and try again."}
+            if($code -in 2,3){throw "$name was not found. Extract it to a local folder and select it again."}
+            if($reason -is [UnauthorizedAccessException]){throw "Access denied reading $name. Choose a readable local copy."}
+            throw "Cannot verify $name (error $code). $($reason.Message)"
+        }
         if($digest -notin $State.Spec.Hashes[$name]){throw "$name does not match a tested build for this GPU. Check the source and version above."}
         $batch[$name]=$path
     }
