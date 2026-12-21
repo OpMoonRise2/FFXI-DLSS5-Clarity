@@ -133,15 +133,11 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
         $params.MainProfile=[string]$main
     }
     if($params.Windower){
-        $doc=New-Object Xml.XmlDocument
-        $doc.XmlResolver=$null
-        $doc.Load("$($params.Windower)\settings.xml")
-        $node=$doc.SelectNodes('/settings/profile')[$on.SelectedIndex]
-        if($node.GetAttribute('name') -ne $main){throw 'Profiles changed. Select the launcher again.'}
-        $exe=$node.SelectSingleNode('executable')
-        $value=if($exe -and $exe.InnerText.Trim()){$exe.InnerText.Trim()}else{'pol.exe'}
-        if(![IO.Path]::IsPathRooted($value)){$value=Join-Path $root $value}
-        if([IO.Path]::GetFullPath($value) -ne $game.Text){throw 'Choose a profile that uses the selected game executable.'}
+        $current=@(Get-Choices $client.Text)
+        if($on.SelectedIndex -ge $current.Count -or $current[$on.SelectedIndex] -ne $main -or
+           (Resolve-Game $client.Text $main) -ne $game.Text){
+            throw 'Profiles changed. Select the launcher again.'
+        }
     }
     $log.Visible=$false
     $details.Text="Show details"
