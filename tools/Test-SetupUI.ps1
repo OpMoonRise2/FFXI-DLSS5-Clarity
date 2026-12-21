@@ -59,6 +59,20 @@ try {
     Remove-Item -LiteralPath $lnk,"$testRoot\Clarity Alts - OFF.lnk"
     'PASS Install.cmd makes the same main and OFF shortcuts'
     'PASS Windower main link starts ClarityOff.exe --main and is replaced on reinstall'
+    # VanaCore: Setup hands the picked profile to the installer, which finds the game folder and 3D size in it.
+    $null=New-Item -ItemType Directory -Path "$testRoot\Game"
+    [IO.File]::WriteAllText("$testRoot\Game\FFXiMain.dll",'')
+    @('[client]','ffxi=Game','[graphics]','renderer=d3d8','[ffxi]','resolution.background=3072x3072')|Set-Content "$testRoot\vanacore.one.ini"
+    @('[client]','ffxi=Game','[graphics]','renderer=d3d12')|Set-Content "$testRoot\vanacore.two.ini"
+    Select-Client "$testRoot\VanaCore.exe" 'vanacore.one.ini'
+    Run-Setup Check
+    if($log.Text -notmatch 'VanaCore: FFXI loads Direct3D 8 from .*\\Game' -or $log.Text -notmatch '3072x3072'){throw $log.Text}
+    if((Add-OffShortcuts $testRoot 'vanacore.one.ini') -notmatch 'Options > Restore'){throw 'VanaCore start text'}
+    Select-Client "$testRoot\VanaCore.exe" 'vanacore.two.ini'
+    $said='';try{Run-Setup Check}catch{$said=$_.Exception.Message}
+    if($said -notmatch 'renderer=d3d12'){throw 'DX12 profile not refused'}
+    Remove-Item "$testRoot\vanacore.one.ini","$testRoot\vanacore.two.ini"
+    'PASS VanaCore profile: DX8 checked with its own game folder, DX12 refused'
     # Multibox: after installing on Main, Setup offers one OFF desktop shortcut per other profile on the same game.
     '<settings><profile name="Main"><executable>xiloader.exe</executable></profile><profile name="Alts"><executable>xiloader.exe</executable></profile><profile name="Healer"><executable>xiloader.exe</executable></profile><profile name="Elsewhere"><executable>other\xiloader.exe</executable></profile></settings>' | Set-Content "$testRoot\settings.xml"
     $script:desktopFolder="$testRoot\desk"
