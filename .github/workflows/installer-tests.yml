@@ -34,6 +34,10 @@ jobs:
         run: |
           $fork = (Get-Content -Raw "$env:PKG\manifest.json" | ConvertFrom-Json).ForkCommit
           & .\tools\Build-Release.ps1 -StackDir (Resolve-Path stack).Path -ForkCommit $fork
+      - name: VanaCore discovery tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          & .\tools\Test-VanaCoreDetection.ps1
       - name: Installer tests (Windows PowerShell 5.1)
         shell: powershell
         run: |
