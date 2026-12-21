@@ -39,13 +39,19 @@ function Get-VanaCoreRenderer($path,$profile){
     $r=Get-VanaCoreSetting (Split-Path $path) $ini 'graphics' 'renderer'
     if($r){$r.ToLowerInvariant()}else{'d3d8'}
 }
+function Read-LauncherProfiles($dir){
+    # Windower can retain an XML 1.1 declaration. Read its profile data without rewriting settings.
+    $text=[IO.File]::ReadAllText((Join-Path $dir 'settings.xml'))
+    $doc=New-Object Xml.XmlDocument
+    $doc.XmlResolver=$null
+    $doc.LoadXml(($text.TrimStart([char]0xFEFF) -replace '^<\?xml[^>]*\?>',''))
+    return $doc
+}
 function Get-Choices($file){
     $dir=Split-Path $file
     switch([IO.Path]::GetFileName($file)){
         'Windower.exe' {
-            $xml=New-Object Xml.XmlDocument
-            $xml.XmlResolver=$null
-            $xml.Load("$dir\settings.xml")
+            $xml=Read-LauncherProfiles $dir
             foreach($node in $xml.SelectNodes('/settings/profile')){$node.GetAttribute('name')}
         }
         'Ashita-cli.exe' {Get-ChildItem -LiteralPath "$dir\config\boot" -File -Filter *.ini | ForEach-Object Name}
@@ -70,13 +76,12 @@ function Resolve-Game($path,$profile){
             if(!$found){return}
         }
         'Windower.exe' {
-            $doc=New-Object Xml.XmlDocument
-            $doc.XmlResolver=$null
-            $doc.Load("$dir\settings.xml")
+            $doc=Read-LauncherProfiles $dir
             $n=@($doc.SelectNodes('/settings/profile')|Where-Object {$_.GetAttribute('name') -eq $profile})
             if($n.Count -ne 1){return}
             $e=$n[0].SelectSingleNode('executable')
             if($e){$value=$e.InnerText.Trim()}
+            if(!$value){$value='pol.exe'}
             if($value -eq 'pol.exe' -and !(Test-Path -LiteralPath "$dir\pol.exe")){$value=''}
         }
         'pol.exe' {return $path}

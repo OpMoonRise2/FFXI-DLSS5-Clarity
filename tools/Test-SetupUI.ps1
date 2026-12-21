@@ -2,6 +2,10 @@ param([string]$Package)
 $ErrorActionPreference='Stop'
 $testRoot=Join-Path $env:TEMP ("Clarity UI "+[guid]::NewGuid())
 $null=New-Item -ItemType Directory -Path "$testRoot\config\boot"
+# TEMP can be an 8.3 path (C:\Users\RUNNER~1 on GitHub runners); shortcuts report the long form, so use it here too.
+Add-Type -Namespace Clarity -Name LongPath -MemberDefinition '[DllImport("kernel32.dll",CharSet=CharSet.Unicode)] public static extern uint GetLongPathName(string s,System.Text.StringBuilder b,uint n);'
+$longPath=New-Object Text.StringBuilder 1024
+if([Clarity.LongPath]::GetLongPathName($testRoot,$longPath,1024)){$testRoot=$longPath.ToString()}
 try {
     . "$Package\ClaritySetup.ps1" -TestOnly
     $form.Show()
@@ -40,6 +44,13 @@ try {
     Run-Setup Check
     if($log.Text -notmatch 'FFXI Clarity portable preflight'){throw $log.Text}
     'PASS default profile and preflight'
+    $lnk=New-GameLink $testRoot $testRoot "$testRoot\Windower.exe" 'Main' $false 'Main' -WindowerMain
+    $saved=$shell.CreateShortcut($lnk)
+    if([IO.Path]::GetFileName($lnk) -ne 'Clarity Main - Windower.lnk' -or $saved.TargetPath -ne "$testRoot\FFXI-Clarity-multibox\ClarityOff.exe" -or $saved.Arguments -ne ('--main "'+"$testRoot\Windower.exe"+'" "Main"')){throw "Wrong Windower main link $($saved.Arguments)"}
+    $again=New-GameLink $testRoot $testRoot "$testRoot\Windower.exe" 'Main' $false 'Main' -WindowerMain
+    if($again -ne $lnk){throw 'Windower main link not reusable on reinstall'}
+    Remove-Item -LiteralPath $lnk
+    'PASS Windower main link starts ClarityOff.exe --main and is replaced on reinstall'
     # Multibox: after installing on Main, Setup offers one OFF desktop shortcut per other profile on the same game.
     '<settings><profile name="Main"><executable>xiloader.exe</executable></profile><profile name="Alts"><executable>xiloader.exe</executable></profile><profile name="Healer"><executable>xiloader.exe</executable></profile><profile name="Elsewhere"><executable>other\xiloader.exe</executable></profile></settings>' | Set-Content "$testRoot\settings.xml"
     $script:desktopFolder="$testRoot\desk"

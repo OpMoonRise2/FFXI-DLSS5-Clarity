@@ -77,35 +77,23 @@ function Get-OptionsForm {
             $root=Split-Path $entry.Game
             if((Resolve-Game $entry.Path $entry.Profile) -ne $entry.Game){throw 'The selected profile changed. Reopen Options.'}
             if(!$page.Controls['EnabledMode'].Checked -and (Test-OffBlocked $root)){throw 'This ReShade.ini sets [INSTALL] BasePath, so an OFF shortcut cannot switch Clarity off. Remove that line first.'}
-            $mode=if($page.Controls['EnabledMode'].Checked){'ON'}else{'OFF'}
+            $mode=if(!$page.Controls['EnabledMode'].Checked){'OFF'}elseif([IO.Path]::GetFileName($entry.Path) -eq 'Windower.exe'){'Windower'}else{'ON'}
             if([Windows.Forms.MessageBox]::Show("Add Clarity $aliasText - $mode to your desktop for $($entry.Name)?",'Create shortcut','YesNo','Question','Button2') -ne 'Yes'){return}
-            $dest=New-GameLink $script:desktopFolder $root $entry.Path $entry.Profile (!$page.Controls['EnabledMode'].Checked) $aliasText -NoReplace
+            $enabled=$page.Controls['EnabledMode'].Checked;$winMain=$enabled -and [IO.Path]::GetFileName($entry.Path) -eq 'Windower.exe'
+            $dest=New-GameLink $script:desktopFolder $root $entry.Path $entry.Profile (!$enabled) $aliasText -NoReplace:(!$winMain) -WindowerMain:$winMain
             [void][Windows.Forms.MessageBox]::Show("Created $dest",'Clarity')
         }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Shortcuts')}
     })
-    $page=Page 'NVIDIA files' 'When do I need NVIDIA files?'
-    $null=Item Label 'Setup searches local installations and Downloads, then downloads missing files when a verified build is available for your GPU. Manual import is optional.' 22 65 645 70
-    $null=Item Label 'The two files are nvngx_dlss.dll and nvngx_dlssnr.dll. Keep both in one folder. The package README explains which versions work with your graphics card.' 22 144 645 65
-    $null=Item Label 'Choose their folder to copy both files into this installer for future installs. This does not update your graphics driver or change a running game.' 22 221 640 65
-    $import=Item Button 'Choose folder and import' 22 306 250 40
+    $page=Page 'NVIDIA files' 'Choose your NVIDIA files'
+    $null=Item Label 'You can add both DLLs now or wait until you choose a profile. Setup checks only the files you choose and the selected installation.' 22 65 645 70
+    $null=Item Label 'Drag the extracted DLLs into the next window or use Browse. Setup checks the SHA-256 of each file for your GPU.' 22 144 645 65
+    $null=Item Label 'Your selections last until you close Setup. Keep the original files in place until installation finishes.' 22 221 640 65
+    $import=Item Button 'Add NVIDIA files...' 22 306 250 40
     $import.Add_Click({
         try{
-            $dialog=New-Object Windows.Forms.FolderBrowserDialog
-            $dialog.Description='Select the folder containing both NVIDIA runtime files.'
-            $dialog.ShowNewFolderButton=$false
-            if($dialog.ShowDialog() -ne 'OK'){return}
-            $files=@('nvngx_dlss.dll','nvngx_dlssnr.dll')
-            foreach($n in $files){
-                $from=Join-Path $dialog.SelectedPath $n
-                $to="$PSScriptRoot\Dependencies\$n"
-                if(![IO.File]::Exists($from)){throw "Missing $n. Both files must be in the selected folder."}
-                if([IO.File]::Exists($to) -and (Get-FileHash -LiteralPath $from).Hash -ne (Get-FileHash -LiteralPath $to).Hash){throw "A different $n is already in the package. Nothing was replaced."}
-            }
-            foreach($n in $files){
-                $to="$PSScriptRoot\Dependencies\$n"
-                if(![IO.File]::Exists($to)){[IO.File]::Copy((Join-Path $dialog.SelectedPath $n),$to,$false)}
-            }
-            [void][Windows.Forms.MessageBox]::Show('Both files are in the package. Setup will check compatibility during installation.','NVIDIA files')
+            $adapters=@(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue|ForEach-Object Name)
+            $picked=Request-RuntimeFiles ($this.FindForm()) (Get-RuntimeSpec $adapters) @('nvngx_dlss.dll','nvngx_dlssnr.dll') 'Use these files for installs in this Setup session.' $false
+            if($picked){$script:runtimeChoices=$picked;$this.Text='Files verified - change...'}
         }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'NVIDIA files')}
     })
     $page=Page 'Restore' 'Undo a Clarity installation'

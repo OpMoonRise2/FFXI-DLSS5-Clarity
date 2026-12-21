@@ -20,12 +20,21 @@
 #>
 param(
     [Parameter(Mandatory)][string]$StackDir,
-    [string]$Version = '1.3.5',
+    [string]$Version = '1.3.6-rc1',
+    [switch]$TestOnly,
+    [switch]$StageForSigning,
+    [string]$SigningMetadata,
+    [string]$SigningLibrary,
+    [string]$Publisher,
     [string]$ForkCommit = ''
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
+if($Version -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?$' -or $Version -match '^1\.3\.[45]($|-)'){throw 'Use a new candidate version.'}
+if($TestOnly -and $StageForSigning){throw 'Choose TestOnly or StageForSigning.'}
+if(!$TestOnly -and !$StageForSigning -and (!$SigningMetadata -or !$SigningLibrary -or !$Publisher)){throw 'Public signing configuration required. TestOnly creates no ZIP.'}
 $name = "FFXI-DLSS5-Clarity-$Version"
+if($TestOnly){$name+='-TEST-ONLY'}
 $out  = Join-Path $repo "dist\$name"
 if (Test-Path -LiteralPath $out) { throw "$out already exists; bump -Version or delete it." }
 
@@ -50,9 +59,7 @@ foreach ($f in 'd3d8.dll','dxgi.dll','dlss5-feed.addon32','ReshadeEffectShaderTo
     Put (Join-Path $StackDir $f) "payload\$f"
 }
 foreach ($f in 'host64\winmm.dll','host64\nvngx.dll_dlssnr.dll') { Put (Join-Path $StackDir $f) "payload\$f" }
-# Windower build of the game's ReShade: the same dxgi.dll with its SetWindowsHookEx hooks off, so Windower keeps
-# FFXI's own keyboard hook out and can still block console text and bound keys. Setup.ps1 installs it only for Windower.
-& (Join-Path $PSScriptRoot 'Patch-ReShadeForWindower.ps1') -Path (Join-Path $out 'payload\dxgi.dll') -OutFile (Join-Path $out 'payload\windower\dxgi.dll')
+# No modified Windower DLL in release candidates. Setup refuses this path until reviewed.
 
 # Tested configuration, written by Setup.ps1 only where the user has none (outside payload\ on purpose)
 foreach ($f in 'OptiScaler.ini','host64-ReShade.ini','dlss5-feed.cfg') { Put (Join-Path $repo "defaults\$f") "defaults\$f" }
@@ -96,13 +103,20 @@ $notices = 'OptiScaler-GPL.txt','Feeder-MIT.txt','dlss5-bridge-MIT.txt','MinHook
            'REST-LICENSE.txt','VORT-MIT.txt','RenoDX_ATTRIBUTION.txt','dgVoodoo-readme.html'
 foreach ($n in $notices) { if (!(Test-Path -LiteralPath (Join-Path $out "licenses\$n"))) { throw "Licence guard: licenses\$n is missing from the release." } }
 
-& "$PSScriptRoot\Build-Setup.ps1" -OutputFolder $out
+& "$PSScriptRoot\Build-Setup.ps1" -OutputFolder $out -TestOnly:$TestOnly
+if($StageForSigning){
+    # The first-party files are signed outside this machine (SignPath, from the GitHub build). Complete-Release.ps1
+    # then checks the signatures, writes the manifest and makes the ZIP.
+    Write-Output "Staged for signing: $out"
+    return
+}
+if(!$TestOnly){
+    & "$PSScriptRoot\Sign-Installer.ps1" -Folder $out -Metadata $SigningMetadata -Library $SigningLibrary -Publisher $Publisher
+    & "$PSScriptRoot\Complete-Release.ps1" -Folder $out -Version $Version -ForkCommit $ForkCommit -PublisherPattern ('^'+[regex]::Escape($Publisher)+'$')
+    return
+}
 $hashes = @{}
 Get-ChildItem $out -Recurse -File | ForEach-Object { $hashes[$_.FullName.Substring($out.Length + 1)] = Hash $_.FullName }
 @{ Version = $Version; ForkCommit = $ForkCommit; Files = $hashes } | ConvertTo-Json -Depth 4 |
   Set-Content -LiteralPath (Join-Path $out 'manifest.json') -Encoding UTF8
-
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zip = "$out.zip"; if (Test-Path $zip) { Remove-Item $zip }
-[IO.Compression.ZipFile]::CreateFromDirectory($out, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
-"Built $zip  ($([math]::Round((Get-Item $zip).Length / 1MB)) MB)  SHA256 $(Hash $zip)"
+Write-Output 'Unsigned test directory only. Do not distribute.'

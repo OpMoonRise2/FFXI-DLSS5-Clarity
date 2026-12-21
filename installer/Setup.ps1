@@ -1,8 +1,24 @@
 [CmdletBinding()]
-param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile, [string]$LocalRuntimeFolder, [AllowEmptyString()][string]$MainProfile)
+param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile, [string]$LocalRuntimeFolder, [hashtable]$GuidedFiles, [AllowEmptyString()][string]$MainProfile)
 $ErrorActionPreference='Stop'
 if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent($PSScriptRoot).FullName }
-function Hash([string]$p) { $s=[IO.File]::OpenRead($p); $h=[Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($h.ComputeHash($s))).Replace('-','') } finally { $s.Dispose(); $h.Dispose() } }
+function Hash([string]$p) {
+    try {
+        $stream=[IO.File]::OpenRead($p)
+        try {
+            $sha=[Security.Cryptography.SHA256]::Create()
+            try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+            finally { $sha.Dispose() }
+        } finally { $stream.Dispose() }
+    } catch {
+        $code=$_.Exception.GetBaseException().HResult -band 65535
+        if($code -in 225,226){
+            throw "Windows security blocked or removed '$p'. Stop installation and review Windows Security > Protection history. Leave protection enabled and do not restore the file."
+        }
+        if($code -in 2,3){throw "Missing file '$p'. Check Protection history before downloading a replacement from the official release page."}
+        throw
+    }
+}
 function WriteText($p,$s) { [void][IO.Directory]::CreateDirectory((Split-Path $p -Parent)); [IO.File]::WriteAllText($p,$s,[Text.UTF8Encoding]::new($false)) }
 function ReadText($p) { if(Test-Path -LiteralPath $p){[IO.File]::ReadAllText($p)}else{''} }
 function IsX64($p) {
@@ -133,12 +149,27 @@ if(Test-Path -LiteralPath $existingFeed){
     # includes ambiguous (X3067 'PostProcessVS', 'SRGBToLin'), and the older copy fails to compile on every start.
     $oldVort=Test-Path -LiteralPath (SafePath $root 'reshade-shaders\Shaders\vort_Motion.fx')
 }
+if($null -ne $GuidedFiles){
+    . "$PSScriptRoot\Runtime.ps1"
+    $spec=Get-RuntimeSpec $gpus
+}
 $runtime=@{};$runtimeNotes=[Collections.Generic.List[string]]::new()
 # The neural forwarder ships in payload (GPL, the tested 2026-09-20 build; see tools\known-good.json); NVIDIA's two runtimes are user-supplied.
 # A file in Dependencies\ is the one the user just supplied, so it replaces a different copy in host64\ (backed up).
 # Before 1.2.5 host64\ always won, and a corrected DLL put in Dependencies\ was silently ignored.
 foreach($name in @('nvngx_dlss.dll','nvngx_dlssnr.dll')){
     $installed=SafePath $root ('host64\'+$name);$supplied=Join-Path $PSScriptRoot ('Dependencies\'+$name)
+    if($null -ne $GuidedFiles){
+        # GUI checks only explicit selections and this profile's existing files.
+        $candidate=if($GuidedFiles.ContainsKey($name)){$GuidedFiles[$name]}else{$installed}
+        if(![IO.File]::Exists($candidate) -or [IO.Path]::GetFileName($candidate) -ne $name -or (Hash $candidate) -notin $spec.Hashes[$name]){
+            $problems.Add("Select verified file $name")
+            continue
+        }
+        if(!(IsX64 $candidate)){throw "$name must be a valid x64 DLL."}
+        $runtime[$name]=$candidate
+        continue
+    }
     if($LocalRuntimeFolder -and !(Test-Path -LiteralPath $installed) -and !(Test-Path -LiteralPath $supplied)){
         $candidate=Join-Path $LocalRuntimeFolder $name
         $expected=if($name -eq 'nvngx_dlss.dll'){'3975567B8943C53ACCE397F2B72380092F84F162D00B0D2C7D08A1025C563983'}else{'8270B350CD82DE5CE89806872CDD6B6A9249B80836B91BBEB3573470744CC206'}
@@ -206,7 +237,8 @@ foreach($pair in @(@('d3d8.dll','dgVoodoo'),@('dxgi.dll','ReShade'),@('host64\dx
         elseif($pair[0] -eq 'd3d8.dll' -and $hash -in $crashingD3d8){$replacedWrappers.Add('Existing d3d8.dll is dgVoodoo 2.87.2 (shipped by Clarity 1.2.x), which crashes on start-up on some RTX 50 PCs: Install replaces it with dgVoodoo 2.87.5 (backed up; Restore.cmd puts it back).')}
         else{
             $v=(Get-Item -LiteralPath $p).VersionInfo
-            if($v.ProductName -eq $pair[1]){$replacedWrappers.Add("Existing $($pair[0]) is $($pair[1]) $($v.ProductVersion), not the tested build: Install replaces it with the tested one (backed up; Restore.cmd puts it back).")}
+            if($pair[0] -eq 'dxgi.dll' -and $hash -eq '569CD526A593B58240EC38C2184FC3D4B6BB5DD7F7C0E04D449735B100650871'){$replacedWrappers.Add('Existing dxgi.dll is the withdrawn Windower build from Clarity 1.3.4/1.3.5: Install replaces it with the stock ReShade and keeps no copy of it.')}
+            elseif($v.ProductName -eq $pair[1]){$replacedWrappers.Add("Existing $($pair[0]) is $($pair[1]) $($v.ProductVersion), not the tested build: Install replaces it with the tested one (backed up; Restore.cmd puts it back).")}
             else{$problems.Add("Existing $($pair[0]) is not $($pair[1]), so it belongs to another graphics wrapper or mod and is never overwritten. Move it out of $root (keep a copy to switch back), then run Check.cmd again.")}
         }
     }
@@ -360,6 +392,9 @@ if($retail){
 }
 Write-Output "FFXI Clarity portable preflight: $root"
 if($gpuNote){Write-Output "WARNING: $gpuNote"}
+# 1.3.4/1.3.5 shipped a Windower build of ReShade with two exports renamed. Defender flags it, so it is withdrawn:
+# Install replaces it with the stock ReShade and keeps no copy of it in the backup (Restore leaves the stock one).
+$withdrawnWindowerDxgi='569CD526A593B58240EC38C2184FC3D4B6BB5DD7F7C0E04D449735B100650871'
 if($problems.Count){$problems | ForEach-Object {Write-Output "NEEDED: $_"};Write-Output 'Nothing was changed. Fix the NEEDED lines above and run Check.cmd again.';if($Action -eq 'Install'){throw 'No installation files changed.'};return}
 $replacedWrappers | ForEach-Object {Write-Output $_}
 $runtimeNotes | ForEach-Object {Write-Output $_}
@@ -369,14 +404,14 @@ $runtimeNotes | ForEach-Object {Write-Output $_}
 $rsHere=SafePath $root 'dxgi.dll'
 $keepWindowerBuild=(!$win -and $manifest.Files.'payload\windower\dxgi.dll' -and (Test-Path -LiteralPath $rsHere) -and (Hash $rsHere) -eq $manifest.Files.'payload\windower\dxgi.dll')
 if($keepWindowerBuild){Write-Output 'Windower: the Windower build of ReShade is already installed here, so Install keeps it (Windower keeps blocking console text and bound keys). Pass -Windower "<your Windower folder>" to also update the settings.xml in your Windower folder.'}
-elseif(!$win -and $retail){Write-Output 'Windower on retail: pass -Windower "<your Windower folder>" (for example Install.cmd -Windower "C:\Windower4"). Only then does Install use the Windower build of ReShade, which stops Windower console text and key binds from leaking into the game.'}
+elseif(!$win -and $retail){Write-Output 'Windower on retail: pass -Windower "<your Windower folder>" (for example Install.cmd -Windower "C:\Windower4"), or pick Windower in Clarity Setup. Then Install also sets the main profile in Windower, and you start your main from the "Clarity <profile> - Windower" shortcut that Clarity Setup makes (Options > Shortcuts), which keeps Windower console text and key binds out of the game.'}
 if($win){
     foreach($pr in $win.Profiles){
         $what=$(if($pr.Set.Count){'Install sets '+(($pr.Set | ForEach-Object {"$($_.Element)=$($_.After)"}) -join ', ')+' (Restore.cmd puts them back)'}else{'already set'})
         Write-Output "Windower profile $($pr.Label): $($pr.Width)x$($pr.Height), 3D drawn at $($pr.BgW)x$($pr.BgH); $what."
     }
     Write-Output "ReShade.ini depth filter: Install sets $($win.Profiles[0].BgW)x$($win.Profiles[0].BgH) to match the Windower 3D size (-DepthFilter is not used with Windower)."
-    Write-Output 'Windower: Install uses the Windower build of ReShade (dxgi.dll with its SetWindowsHookEx hooks off), so Windower keeps blocking console text and bound keys from the game.'
+    Write-Output 'Windower: Install uses the stock ReShade. Start your main from the "Clarity <profile> - Windower" desktop shortcut (Clarity Setup makes it; Options > Shortcuts adds one later): it starts Windower with ReShade''s keyboard and mouse hooks off (RESHADE_DISABLE_INPUT_HOOK), so Windower keeps blocking console text and bound keys from the game. Ctrl+F9 and Ctrl+Shift+F3-F6 still work; the game''s ReShade overlay (F5) does not take input in that window.'
     foreach($n in $win.Off){Write-Output "Windower profile '$n': Clarity off. Install writes FFXI-Clarity-multibox\$(OffLauncherName $n); start that profile with it (its settings.xml values are left as they are)."}
 }
 if($win -and $win.Off.Count -and (ReadText (SafePath $root 'ReShade.ini')) -match '(?im)^\s*BasePath\s*='){Write-Output "WARNING: ReShade.ini sets [INSTALL] BasePath, which ReShade reads before RESHADE_BASE_PATH_OVERRIDE: the Clarity-off launchers will not switch anything off. Remove that BasePath line to use them."}
@@ -407,6 +442,9 @@ function ReportLightingPack {
     else{Write-Output 'Optional lighting pack found: presets\Clarity-Lumenite-Strong.ini is ready.'}
 }
 if($Action -eq 'Check'){ReportLightingPack;return}
+# Files copied from this package's verified payload (manifest hashes above) are installed without the
+# downloaded-file mark that Copy-Item carries over from the extracted zip. Otherwise Windows asks "The publisher
+# could not be verified" every time a Clarity shortcut starts ClarityOff.exe. Files the user picked keep theirs.
 $changes=@{}
 $payload=Join-Path $PSScriptRoot 'payload'
 # The game's ReShade: Windower installs get the build with ReShade's SetWindowsHookEx hooks off
@@ -470,6 +508,8 @@ if($win){
     $rs=SetIni $rs 'DEPTH' 'FilterResolutionWidth' "$($win.Profiles[0].BgW)"
     $rs=SetIni $rs 'DEPTH' 'FilterResolutionHeight' "$($win.Profiles[0].BgH)"
     $rs=SetIni $rs 'DEPTH' 'UseAspectRatioHeuristics' '4'
+    # The Windower main runs with ReShade's input hooks off, so F5 cannot dismiss the first-run tutorial banner.
+    if($rs -notmatch '(?im)^TutorialProgress=4'){$rs=SetIni $rs 'OVERLAY' 'TutorialProgress' '4'}
 }elseif($retail -and $retail.BgW -and !$PSBoundParameters.ContainsKey('DepthFilter')){
     # Retail: the background resolution from the registry, which the FFXI Config tool rewrites (often not square).
     $rs=SetIni $rs 'DEPTH' 'FilterResolutionWidth' "$($retail.BgW)"
@@ -520,7 +560,7 @@ if($retail){
 $backupDir=Join-Path $root ('FFXI-Clarity-backup-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($backupDir)
 $records=[Collections.Generic.List[object]]::new()
-foreach($rel in ($changes.Keys | Sort-Object)){$p=SafePath $root $rel;$before=$null;if(Test-Path -LiteralPath $p){$before=Hash $p;$saved=SafePath $backupDir $rel;[void][IO.Directory]::CreateDirectory((Split-Path $saved -Parent));Copy-Item -LiteralPath $p -Destination $saved};$records.Add([pscustomobject]@{Path=$rel;Before=$before;After=$null})}
+foreach($rel in ($changes.Keys | Sort-Object)){$p=SafePath $root $rel;$before=$null;if((Test-Path -LiteralPath $p) -and !($rel -eq 'dxgi.dll' -and (Hash $p) -eq $withdrawnWindowerDxgi)){$before=Hash $p;$saved=SafePath $backupDir $rel;[void][IO.Directory]::CreateDirectory((Split-Path $saved -Parent));Copy-Item -LiteralPath $p -Destination $saved};$records.Add([pscustomobject]@{Path=$rel;Before=$before;After=$null})}
 # Game-folder files are kept under game\ in the backup and recorded with that folder, outside the receipt's Target.
 $gameRecords=[Collections.Generic.List[object]]::new()
 foreach($n in ($gameChanges.Keys | Sort-Object)){$p=Join-Path $retail.Game $n;$before=$null;if(Test-Path -LiteralPath $p){$before=Hash $p;$saved=SafePath $backupDir "game\$n";[void][IO.Directory]::CreateDirectory((Split-Path $saved -Parent));Copy-Item -LiteralPath $p -Destination $saved};$gameRecords.Add([pscustomobject]@{Path=$n;Before=$before;After=$null})}
@@ -532,7 +572,7 @@ if($win -and @($win.Profiles | Where-Object {$_.Set.Count}).Count){
     $winRecord=[pscustomobject]@{Settings=$win.Settings;Profiles=@($win.Profiles | Where-Object {$_.Set.Count} | ForEach-Object {[pscustomobject]@{Name=$_.Name;Set=@($_.Set | ForEach-Object {[pscustomobject]$_})}})}
 }
 try{
-    foreach($r in $records){$p=SafePath $root $r.Path;$c=$changes[$r.Path];[void][IO.Directory]::CreateDirectory((Split-Path $p -Parent));if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'}}else{WriteText $p $c.Text};$r.After=Hash $p}
+    foreach($r in $records){$p=SafePath $root $r.Path;$c=$changes[$r.Path];[void][IO.Directory]::CreateDirectory((Split-Path $p -Parent));if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'};if($c.Source.StartsWith($PSScriptRoot+'\',[StringComparison]::OrdinalIgnoreCase)){Remove-Item -LiteralPath $p -Stream Zone.Identifier -ErrorAction SilentlyContinue}}else{WriteText $p $c.Text};$r.After=Hash $p}
     foreach($r in $gameRecords){$p=Join-Path $retail.Game $r.Path;$c=$gameChanges[$r.Path];if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'}}else{WriteText $p $c.Text};$r.After=Hash $p}
     if($winRecord){
         foreach($pr in $win.Profiles){foreach($s in $pr.Set){$el=$pr.Node.SelectSingleNode($s.Element);if(!$el){$el=$pr.Node.AppendChild($winXml.Doc.CreateElement($s.Element))};$el.InnerText=$s.After}}
@@ -547,6 +587,8 @@ try{
     throw $failure
 }finally{@{Target=$root;Files=@($records.ToArray());Game=$gameRecord;Windower=$winRecord;Version=$manifest.Version} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backupDir 'receipt.json') -Encoding UTF8}
 if($winRecord){Write-Output "Windower settings.xml updated (supersampling / bump mapping). Do not lower supersampling to 1 in the Windower launcher: that brings the blinking back."}
+# Programs kept from an earlier install of this same release lose the downloaded-file mark too.
+foreach($e in $manifest.Files.PSObject.Properties){if($e.Name.StartsWith('payload\') -and $e.Name.EndsWith('.exe',[StringComparison]::OrdinalIgnoreCase)){$q=SafePath $root $e.Name.Substring(8);if((Test-Path -LiteralPath $q) -and (Hash $q) -eq $e.Value){Remove-Item -LiteralPath $q -Stream Zone.Identifier -ErrorAction SilentlyContinue}}}
 Write-Output "Installed. Backup: $backupDir"
 Write-Output 'Select FFXI-Clarity.ini in ReShade for the first check. Existing presets remain available. Run Test.cmd before launching FFXI.'
 ReportLightingPack

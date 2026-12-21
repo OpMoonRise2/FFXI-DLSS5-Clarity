@@ -1,4 +1,4 @@
-# Builds a release zip from the last release's tested binaries plus this branch's installer, launchers and docs,
+# Builds a test directory from the last release's tested binaries plus this branch's installer, launchers and docs,
 # then runs tools\Test-Installer.ps1 on it in Windows PowerShell (what Install.cmd uses). No game or GPU involved:
 # the two NVIDIA DLLs are stand-ins with an x64 PE header.
 name: Installer tests
@@ -29,11 +29,11 @@ jobs:
           New-Item -ItemType Directory stack | Out-Null
           Copy-Item "$pkg\payload\*" stack -Recurse
           "PKG=$pkg" >> $env:GITHUB_ENV
-      - name: Build the release zip
+      - name: Build an unsigned test directory
         shell: powershell
         run: |
           $fork = (Get-Content -Raw "$env:PKG\manifest.json" | ConvertFrom-Json).ForkCommit
-          & .\tools\Build-Release.ps1 -StackDir (Resolve-Path stack).Path -ForkCommit $fork
+          & .\tools\Build-Release.ps1 -StackDir (Resolve-Path stack).Path -ForkCommit $fork -TestOnly
       - name: VanaCore discovery tests (Windows PowerShell 5.1)
         shell: powershell
         run: |
@@ -47,11 +47,8 @@ jobs:
             [IO.File]::WriteAllBytes((Join-Path $nv $n), $b)
           }
           $pkg = (Get-ChildItem dist -Directory)[0].FullName
+          & .\tools\Test-SetupUI.ps1 -Package $pkg
           & .\tools\Test-Installer.ps1 -Package $pkg -NvidiaDir $nv.FullName
           # Test-Installer.ps1 throws on the first FAIL; reaching here means every test passed. A native tool it ran
           # (CollectLogs' cases) can leave a non-zero $LASTEXITCODE behind, which would fail the step otherwise.
           exit 0
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-zip
-          path: dist/*.zip

@@ -44,4 +44,4 @@ The presets in `presets\` only name these shaders and set their options; they co
 
 Installer scripts, tools, presets and documentation: MIT (see `LICENSE`). One exception:
 `defaults/OptiScaler.ini` is OptiScaler's configuration file with tuned values and stays GPL-3.0
-(`licenses/OptiScaler-GPL.txt`). Built with help from Claude (Anthropic).
+(`licenses/OptiScaler-GPL.txt`). Third-party components keep their own licences (tables above). Built with help from Claude (Anthropic).

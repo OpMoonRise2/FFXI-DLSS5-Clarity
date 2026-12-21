@@ -3,16 +3,18 @@ $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Detection.ps1"
 . "$PSScriptRoot\Options.ps1"
 . "$PSScriptRoot\Runtime.ps1"
+$script:runtimeChoices=@{}
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 # Get-Choices (the saved profiles of a launcher) is in Detection.ps1.
-function New-GameLink($folder,$root,$file,$profile,$disabled,$label,[switch]$NoReplace){
+function New-GameLink($folder,$root,$file,$profile,$disabled,$label,[switch]$NoReplace,[switch]$WindowerMain){
     $name=[IO.Path]::GetFileNameWithoutExtension($file)
     if($name -eq 'VanaCore' -and $profile){throw 'VanaCore profiles start from your launcher (for example the CatsEyeXI launcher), which logs in for them. Setup cannot make a shortcut for one.'}
-    $mode=if($disabled){'OFF'}else{'ON'}
+    $mode=if($disabled){'OFF'}elseif($WindowerMain){'Windower'}else{'ON'}
     $link=Join-Path $folder (("Clarity $label - $name - $mode" -replace '[\\/:*?"<>|]','_')+'.lnk')
     
     if($NoReplace){$link=Join-Path $folder (("Clarity $label - $mode" -replace '[\\/:*?"<>|]','_')+'.lnk')}
+    if($WindowerMain){$link=Join-Path $folder (("Clarity $label - Windower" -replace '[\\/:*?"<>|]','_')+'.lnk')}
     $obj=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
     if(Test-Path -LiteralPath $link){
         if($NoReplace){throw "A shortcut already has this name. Choose another name."}
@@ -21,9 +23,9 @@ function New-GameLink($folder,$root,$file,$profile,$disabled,$label,[switch]$NoR
     }
     $obj.WorkingDirectory=Split-Path $file
     $obj.IconLocation="$file,0"
-    if($disabled){
+    if($disabled -or $WindowerMain){
         $obj.TargetPath="$root\FFXI-Clarity-multibox\ClarityOff.exe"
-        $obj.Arguments='--off "'+$file+'" "'+$profile+'"'
+        $obj.Arguments=$(if($WindowerMain){'--main'}else{'--off'})+' "'+$file+'" "'+$profile+'"'
     }else{
         $obj.TargetPath=$file
         if($profile){$obj.Arguments=$(if($name -eq 'Windower'){'-p='}else{''})+'"'+$profile+'"'}
@@ -124,19 +126,7 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
         $renderer=Get-VanaCoreRenderer $client.Text $main
         if($renderer -ne 'd3d8'){throw "VanaCore draws this profile with its own renderer (renderer=$renderer), so the game never loads Clarity's files and installing would change nothing. Use VanaCore's built-in DLSS (/vana, DLSS panel), or choose the DirectX 8 renderer (renderer=d3d8) for this profile in your launcher and run Setup again."}
     }
-    $params=@{Target=$root}
-    if(!(Test-Path -LiteralPath "$root\host64\nvngx_dlssnr.dll") -or !(Test-Path -LiteralPath "$root\host64\nvngx_dlss.dll")){
-        foreach($other in $script:catalog){
-            try{
-                $loader=$other.Game
-                $candidate=Join-Path (Split-Path $loader) 'host64'
-                if((Test-Path -LiteralPath "$candidate\nvngx_dlssnr.dll") -and (Get-FileHash -LiteralPath "$candidate\nvngx_dlssnr.dll").Hash -eq '8270B350CD82DE5CE89806872CDD6B6A9249B80836B91BBEB3573470744CC206' -and (Test-Path -LiteralPath "$candidate\nvngx_dlss.dll") -and (Get-FileHash -LiteralPath "$candidate\nvngx_dlss.dll").Hash -eq '3975567B8943C53ACCE397F2B72380092F84F162D00B0D2C7D08A1025C563983'){
-                    $params.LocalRuntimeFolder=$candidate
-                    break
-                }
-            }catch{continue}
-        }
-    }
+    $params=@{Target=$root;GuidedFiles=$script:runtimeChoices.Clone()}
     if($client.Text -like '*\Windower.exe'){
         $params.Windower=Split-Path $client.Text
         # Only the main profile gets the Windower changes. Other profiles stay as they are and start with Clarity off
@@ -144,39 +134,35 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
         $params.MainProfile=[string]$main
     }
     if($params.Windower){
-        $doc=New-Object Xml.XmlDocument
-        $doc.XmlResolver=$null
-        $doc.Load("$($params.Windower)\settings.xml")
-        $node=$doc.SelectNodes('/settings/profile')[$on.SelectedIndex]
-        if($node.GetAttribute('name') -ne $main){throw 'Profiles changed. Select the launcher again.'}
-        $exe=$node.SelectSingleNode('executable')
-        $value=if($exe -and $exe.InnerText.Trim()){$exe.InnerText.Trim()}else{'pol.exe'}
-        if(![IO.Path]::IsPathRooted($value)){$value=Join-Path $root $value}
-        if([IO.Path]::GetFullPath($value) -ne $game.Text){throw 'Choose a profile that uses the selected game executable.'}
+        $current=@(Get-Choices $client.Text)
+        if($on.SelectedIndex -ge $current.Count -or $current[$on.SelectedIndex] -ne $main -or
+           (Resolve-Game $client.Text $main) -ne $game.Text){
+            throw 'Profiles changed. Select the launcher again.'
+        }
     }
     $log.Visible=$false
     $details.Text="Show details"
     $log.Clear()
     $report=@(& "$PSScriptRoot\Setup.ps1" @params -Action Check)
     $errorsFound=@($report -match '^NEEDED:')
-    if($action -eq 'Install' -and $errorsFound.Count -and !($errorsFound -notmatch '^NEEDED: Supply Dependencies\\nvngx_dlss(nr)?\.dll ')){
-        $how.Text='Finding required files and downloading any missing components...'
+    if($action -eq 'Install' -and $errorsFound.Count -and !($errorsFound -notmatch '^NEEDED: Select verified file ')){
+        $needed=@($errorsFound | ForEach-Object {$_ -replace '^NEEDED: Select verified file ',''})
+        $adapters=@(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object Name)
+        $spec=Get-RuntimeSpec $adapters
+        $summary.Text='Clarity is ready to install'
+        $how.Text='Add the required NVIDIA files to finish. No game files have changed.'
         $form.Refresh()
-        $gpuNames=@(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue|ForEach-Object Name)
-        $newCard=[bool]($gpuNames -match 'GeForce RTX 50\d0|Blackwell')
-        if(!$newCard -and !($gpuNames -match 'GeForce RTX [234]0\d0')){throw 'Could not identify a supported RTX generation for automatic download.'}
-        $cache=Join-Path $env:LOCALAPPDATA ('Clarity\Runtime\'+$(if($newCard){'RTX50'}else{'RTX20-40'}))
-        $folders=@("$HOME\Downloads","$PSScriptRoot\Dependencies")
-        foreach($entry in $script:catalog){
-            $base=Split-Path $entry.Game
-            $folders+=@("$base\host64","$base\dlss",$base)
+        $selected=Request-RuntimeFiles $form $spec $needed "Install Clarity in $root" $true
+        if(!$selected){
+            $summary.Text='Installation cancelled'
+            $how.Text='No game files were changed. Select your launcher to try again.'
+            return
         }
-        foreach($message in $errorsFound){
-            if($message -match 'Dependencies\\(nvngx_dlss(nr)?\.dll) '){Get-ClarityRuntime $Matches[1] $cache ($folders|Select-Object -Unique) $newCard}
-        }
-        $params.LocalRuntimeFolder=$cache
+        foreach($key in $selected.Keys){$params.GuidedFiles[$key]=$selected[$key]}
+        Sync-Game
+        if((Split-Path $game.Text) -ne $root){throw 'The target changed. Select the profile again.'}
         $report=@(& "$PSScriptRoot\Setup.ps1" @params -Action Check)
-        $how.Text='Your desktop will stay unchanged.'
+        $summary.Text='Installing Clarity'
     }
     $log.Lines=[string[]]$report
     if($report -match '^NEEDED:|^WARNING: ReShade.ini sets' -or !($report -match '^File prerequisites passed')){$summary.Text="Installation stopped";$how.Text="No changes were made. Open Details to see why.";return}
@@ -187,10 +173,23 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
         }
         if(!$Quick -and [Windows.Forms.MessageBox]::Show("Install Clarity for $($label.Text)? Existing game files will be backed up.",'Clarity','YesNo') -ne 'Yes'){return}
         $log.AppendText("`r`n")
-        & "$PSScriptRoot\Setup.ps1" @params -Action Install | ForEach-Object {$log.AppendText("$_`r`n")}
+        # Keep explicit inputs stable through the installer's final hash check and copy.
+        $locks=[Collections.Generic.List[IO.FileStream]]::new()
+        try{
+            foreach($file in $params.GuidedFiles.Values){
+                $locks.Add([IO.File]::OpenRead($file))
+            }
+            & "$PSScriptRoot\Setup.ps1" @params -Action Install | ForEach-Object {$log.AppendText("$_`r`n")}
+        }finally{foreach($stream in $locks){$stream.Dispose()}}
         if($log.Text -notmatch '(?m)^Installed\. Backup:'){throw 'Setup did not finish.'}
         $summary.Text='Clarity installed'
-        $how.Text='Start your main with your usual launcher. '+(Add-OffShortcuts $root $main)
+        if($params.Windower){
+            # Windower main: stock ReShade, started with its keyboard hooks off so Windower keeps blocking console text and binds.
+            $mainLink=New-GameLink $script:desktopFolder $root $client.Text $main $false (Get-ProfileTitle $main) -WindowerMain
+            $how.Text="Start your main with $([IO.Path]::GetFileNameWithoutExtension($mainLink)) on your desktop (it keeps Windower console text and binds out of the game). "+(Add-OffShortcuts $root $main)
+        }else{
+            $how.Text='Start your main with your usual launcher. '+(Add-OffShortcuts $root $main)
+        }
     }
 }
 $client=New-Object Windows.Forms.TextBox
@@ -245,7 +244,7 @@ ActionButton 'Retail' 25 95 170 {Choose-Launcher Retail}
 ActionButton 'Ashita' 205 95 170 {Choose-Launcher Ashita}
 ActionButton 'Windower' 385 95 170 {Choose-Launcher Windower}
 ActionButton 'VanaCore' 565 95 170 {Choose-Launcher VanaCore}
-$null=Widget Label 'Click to install. Choose a profile if several are found.' 25 144 440 46
+$null=Widget Label 'Choose a profile. Setup will guide you through any missing DLLs.' 25 144 440 46
 $on=New-Object Windows.Forms.ComboBox
 $label=New-Object Windows.Forms.TextBox
 $summary=Widget Label 'Installation details' 25 212 710 42
@@ -337,6 +336,7 @@ Add-Art Elvaan 239 165
 Add-Art Tarutaru 412 165
 Add-Art Hume 585 165
 $form.ClientSize=New-Object Drawing.Size(760,275)
+if((Split-Path $PSScriptRoot -Leaf) -like '*-TEST-ONLY'){$form.Text+=' | LOCAL TEST'}
 if(!$TestOnly){[void]$form.ShowDialog()}
 
 

@@ -29,6 +29,7 @@ try {
     $before=([xml](Get-Content "$w\settings.xml" -Raw)).DocumentElement.OuterXml
     $result=& "$Package\Setup.ps1" @argsSetup -Action Install -MainProfile Main -OffProfile Alts
     Require ($result -match 'Installed. Backup') 'Selected main installed'
+    Require ((Get-FileHash "$target\dxgi.dll").Hash -eq (Get-FileHash "$Package\payload\dxgi.dll").Hash -and !(Test-Path "$Package\payload\windower")) 'Windower gets the stock ReShade'
     $doc=[xml](Get-Content "$w\settings.xml" -Raw)
     Require ($doc.settings.profile[2].OuterXml -eq $other -and !$doc.settings.profile[1].supersampling -and $doc.settings.profile[0].supersampling) 'Other profiles unchanged'
     $backup=Get-ChildItem -LiteralPath $target -Directory -Filter 'FFXI-Clarity-backup-*'

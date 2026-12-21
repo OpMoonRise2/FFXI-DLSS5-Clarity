@@ -104,16 +104,22 @@ Something not working? Run `CollectLogs.cmd` and see [Reporting a problem](#repo
 
 ### Optional: Clarity Setup (graphical installer)
 
-Prefer clicking to command lines? Download `FFXI-DLSS5-Clarity-<version>-Setup.zip` instead, extract it anywhere
+**Development preview.** The guided importer is undergoing testing. Versions 1.3.4 and 1.3.5
+have been withdrawn. Do not run those installers or restore quarantined files.
+
+For a future signed release, download `FFXI-DLSS5-Clarity-<version>-Setup.zip` instead, extract it anywhere
 (for example your Downloads folder) and run **Clarity Setup.exe**. It installs the same files with the same
 backups as `Install.cmd`; the zip above stays the reference package.
 
-- Click your launcher: **Retail**, **Ashita**, **Windower** or **VanaCore**. Setup finds your installations and
+- Choose **Retail**, **Ashita** or **VanaCore**. Windower installation is paused in this test build.
+  Setup finds your installations and
   saved profiles itself. If it finds several, pick the server or profile you play and click **Install selected**.
   If yours is somewhere unusual, use **Scan folder** on its folder first.
-- Missing NVIDIA DLLs: Setup looks in your other Clarity installs and your Downloads folder, then downloads the
-  tested files for your RTX generation (NVIDIA's DLSS 310.9.1 and the neural runtime) and checks their SHA-256
-  before using them. Nothing is installed if a hash does not match.
+- If either DLL is missing or unrecognized, Setup shows which files your GPU needs. See [Requirements](#requirements)
+  for sources. Extract the DLLs first, then drag them into Setup together or one at a time. You can also use
+  **Browse files**. Setup checks each SHA-256 locally. Click **Finish installation** to back up existing files
+  and copy the verified DLLs into the selected game's `host64` folder. Cancelling leaves the game untouched.
+  Setup does not fetch DLLs or search Downloads and other profiles for them.
 - **Several accounts?** Pick the profile of your main character. After installing, if other saved profiles start
   the same game (for example `Alts`), Setup asks once whether to add a **Clarity Alts - OFF** desktop shortcut.
   Start every extra account with it; start your main as usual. See [Multiboxing](#multiboxing-clarity-on-the-main-window-only).
@@ -218,15 +224,16 @@ resolution or supersampling in the Windower launcher, run `Install.cmd` again so
 `Restore.cmd` puts those `settings.xml` values back, except any you changed in the launcher since (it says so).
 The original `settings.xml` is also kept in the backup folder as `windower-settings.xml`.
 
-**Keys on Windower:** a Windower install gets its own build of the game's ReShade (`payload\windower\dxgi.dll`),
-the same file with ReShade's `SetWindowsHookEx` hooks switched off. With the stock build, Windower's console text also
-landed in the game's chat line and Windower binds leaked to the game (a Ctrl+Space bind opened chat). Windower keeps
-FFXI's own keyboard hook out of the game by checking who calls `SetWindowsHookEx`; ReShade hooks the same function
-in front of Windower, so the call looked like it came from ReShade and FFXI's hook went in. `Install.cmd` picks the
-Windower build whenever it knows about Windower: with the loader inside the Windower folder it finds Windower by
-itself, and on **retail you pass `-Windower "C:\Windower4"`** (your Windower folder). Updating from 1.3.3 or older
-on retail Windower: run `Install.cmd -Windower "C:\Windower4"` (add `-OffProfile` if you multibox). Once the
-Windower build is installed, running `Install.cmd` again without `-Windower` keeps it.
+**Keys on Windower:** start your main from the **Clarity <profile> - Windower** desktop shortcut that Clarity Setup
+makes (Options > Shortcuts adds one later). It asks for administrator rights like Windower does, then starts Windower
+with `RESHADE_DISABLE_INPUT_HOOK=1`, a switch built into the stock ReShade: ReShade leaves the window's keyboard and
+mouse alone. Without it, Windower's console text also landed in the game's chat line and Windower binds leaked to the
+game (a Ctrl+Space bind opened chat): Windower keeps FFXI's own keyboard hook out of the game by checking who calls
+`SetWindowsHookEx`, ReShade hooks that function in front of Windower, and FFXI's hook went in. In that window
+Ctrl+F9 and Ctrl+Shift+F3-F6 still work (Clarity reads them itself); the game's ReShade overlay (F5) does not take
+input. To change overlay settings, start Windower the usual way once, then go back to the shortcut.
+1.3.4 and 1.3.5 used a modified ReShade build for this instead. Windows Defender flagged it, so it is withdrawn:
+Install replaces it with the stock build and keeps no copy of it in the backup.
 
 Known limits on Windower, the same as on Ashita: nameplates get the effects (FFXI draws them with the
 world's shaders), and some shadows flicker slightly.
@@ -312,8 +319,7 @@ to the game it starts. A `BasePath` line under `[INSTALL]` in your own `ReShade.
 It works only inside the bootloader folder it is pointed at (by default, the bootloader the package folder sits in).
 
 - **Wrappers: installed if missing, kept if identical, replaced if another build:** `d3d8.dll` (dgVoodoo 2.87.5;
-  2.87.2, which 1.2.x shipped, is replaced), `dxgi.dll` and `host64\dxgi.dll` (ReShade; on Windower the game's
-  `dxgi.dll` is the Windower build, see [Windower 4](#windower-4)). Another dgVoodoo or ReShade
+  2.87.2, which 1.2.x shipped, is replaced), `dxgi.dll` and `host64\dxgi.dll` (ReShade, the stock build on every launcher). Another dgVoodoo or ReShade
   build (from a launcher or another mod such as Deep Fried Chicken) is backed up and replaced by the tested one.
   A file that is some other wrapper is never overwritten: `Check.cmd` says which file to move aside.
 - **Added, or replaced when different:** `dlss5-feed.addon32`, `ReshadeEffectShaderToggler.addon32` and
@@ -549,7 +555,6 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
 - Release zip: `tools\Build-Release.ps1 -StackDir <working, played-on bootloader>`. It refuses to build unless
   the stack's `host64\winmm.dll`, `host64\nvngx.dll_dlssnr.dll`, Feeder pair and `DLSS5_Feed.fx` match
   `tools\known-good.json`, nothing non-redistributable slipped in, and every licence notice is present.
-  It also writes `payload\windower\dxgi.dll` from the stack's `dxgi.dll` with `tools\Patch-ReShadeForWindower.ps1`.
 - Tests: `tools\Test-Installer.ps1 -Package dist\FFXI-DLSS5-Clarity-<version> -NvidiaDir <folder with the two
   NVIDIA DLLs>` installs into throwaway fake bootloaders and checks the result.
 
