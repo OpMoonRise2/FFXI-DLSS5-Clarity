@@ -368,7 +368,7 @@ $runtimeNotes | ForEach-Object {Write-Output $_}
 # stock build: that brings back the key leak (console text in chat, Ctrl+Space opening chat).
 $rsHere=SafePath $root 'dxgi.dll'
 $keepWindowerBuild=(!$win -and $manifest.Files.'payload\windower\dxgi.dll' -and (Test-Path -LiteralPath $rsHere) -and (Hash $rsHere) -eq $manifest.Files.'payload\windower\dxgi.dll')
-if($keepWindowerBuild){Write-Output 'Windower: the Windower build of ReShade is already installed here, so Install keeps it (Windower keeps blocking console text and bound keys). Pass -Windower "<your Windower folder>" to also update Windower's settings.xml.'}
+if($keepWindowerBuild){Write-Output 'Windower: the Windower build of ReShade is already installed here, so Install keeps it (Windower keeps blocking console text and bound keys). Pass -Windower "<your Windower folder>" to also update the settings.xml in your Windower folder.'}
 elseif(!$win -and $retail){Write-Output 'Windower on retail: pass -Windower "<your Windower folder>" (for example Install.cmd -Windower "C:\Windower4"). Only then does Install use the Windower build of ReShade, which stops Windower console text and key binds from leaking into the game.'}
 if($win){
     foreach($pr in $win.Profiles){
