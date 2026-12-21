@@ -20,7 +20,7 @@
 #>
 param(
     [Parameter(Mandatory)][string]$StackDir,
-    [string]$Version = '1.3.4',
+    [string]$Version = '1.3.5',
     [string]$ForkCommit = ''
 )
 $ErrorActionPreference = 'Stop'
