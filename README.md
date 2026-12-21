@@ -104,16 +104,22 @@ Something not working? Run `CollectLogs.cmd` and see [Reporting a problem](#repo
 
 ### Optional: Clarity Setup (graphical installer)
 
-Prefer clicking to command lines? Download `FFXI-DLSS5-Clarity-<version>-Setup.zip` instead, extract it anywhere
+**Development preview.** The guided importer is undergoing testing. Versions 1.3.4 and 1.3.5
+have been withdrawn. Do not run those installers or restore quarantined files.
+
+For a future signed release, download `FFXI-DLSS5-Clarity-<version>-Setup.zip` instead, extract it anywhere
 (for example your Downloads folder) and run **Clarity Setup.exe**. It installs the same files with the same
 backups as `Install.cmd`; the zip above stays the reference package.
 
-- Click your launcher: **Retail**, **Ashita**, **Windower** or **VanaCore**. Setup finds your installations and
+- Choose **Retail**, **Ashita** or **VanaCore**. Windower installation is paused in this test build.
+  Setup finds your installations and
   saved profiles itself. If it finds several, pick the server or profile you play and click **Install selected**.
   If yours is somewhere unusual, use **Scan folder** on its folder first.
-- Missing NVIDIA DLLs: Setup looks in your other Clarity installs and your Downloads folder, then downloads the
-  tested files for your RTX generation (NVIDIA's DLSS 310.9.1 and the neural runtime) and checks their SHA-256
-  before using them. Nothing is installed if a hash does not match.
+- If either DLL is missing or unrecognized, Setup shows which files your GPU needs. See [Requirements](#requirements)
+  for sources. Extract the DLLs first, then drag them into Setup together or one at a time. You can also use
+  **Browse files**. Setup checks each SHA-256 locally. Click **Finish installation** to back up existing files
+  and copy the verified DLLs into the selected game's `host64` folder. Cancelling leaves the game untouched.
+  Setup does not fetch DLLs or search Downloads and other profiles for them.
 - **Several accounts?** Pick the profile of your main character. After installing, if other saved profiles start
   the same game (for example `Alts`), Setup asks once whether to add a **Clarity Alts - OFF** desktop shortcut.
   Start every extra account with it; start your main as usual. See [Multiboxing](#multiboxing-clarity-on-the-main-window-only).

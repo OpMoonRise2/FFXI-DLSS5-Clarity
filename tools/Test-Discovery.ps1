@@ -24,6 +24,14 @@ try {
     Require (@($items.Label|Sort-Object -Unique).Count -eq 5) 'Identical profile names get distinct shortcuts'
     Require (@($items|Where-Object Game -like '*xiloader-3.0.0.exe').Count -eq 2) 'Both Ashita profiles choose the configured version over pol.exe'
     $argsSetup=@{Target=$target;Windower=$w;LocalRuntimeFolder=$NvidiaDir;SkipGpuCheck=$true}
+    if(!(Test-Path -LiteralPath "$Package\payload\windower\dxgi.dll")){
+        $before=(Get-FileHash -LiteralPath "$w\settings.xml").Hash
+        $blocked=$false
+        try{& "$Package\Setup.ps1" @argsSetup -Action Install -MainProfile Main -OffProfile Alts|Out-Null}
+        catch{if($_.Exception.Message -notmatch 'Windower installation is paused'){throw};$blocked=$true}
+        Require ($blocked -and $before -eq (Get-FileHash -LiteralPath "$w\settings.xml").Hash -and !(Test-Path "$target\dxgi.dll")) 'Paused profile left unchanged'
+        return
+    }
     $bad=& "$Package\Setup.ps1" @argsSetup -Action Check -MainProfile Absent
     Require ($bad -match 'NEEDED: Choose exactly one') 'Missing main rejected'
     $before=([xml](Get-Content "$w\settings.xml" -Raw)).DocumentElement.OuterXml

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile, [string]$LocalRuntimeFolder, [AllowEmptyString()][string]$MainProfile)
+param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile, [string]$LocalRuntimeFolder, [hashtable]$GuidedFiles, [AllowEmptyString()][string]$MainProfile)
 $ErrorActionPreference='Stop'
 if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent($PSScriptRoot).FullName }
 function Hash([string]$p) {
@@ -149,12 +149,27 @@ if(Test-Path -LiteralPath $existingFeed){
     # includes ambiguous (X3067 'PostProcessVS', 'SRGBToLin'), and the older copy fails to compile on every start.
     $oldVort=Test-Path -LiteralPath (SafePath $root 'reshade-shaders\Shaders\vort_Motion.fx')
 }
+if($null -ne $GuidedFiles){
+    . "$PSScriptRoot\Runtime.ps1"
+    $spec=Get-RuntimeSpec $gpus
+}
 $runtime=@{};$runtimeNotes=[Collections.Generic.List[string]]::new()
 # The neural forwarder ships in payload (GPL, the tested 2026-09-20 build; see tools\known-good.json); NVIDIA's two runtimes are user-supplied.
 # A file in Dependencies\ is the one the user just supplied, so it replaces a different copy in host64\ (backed up).
 # Before 1.2.5 host64\ always won, and a corrected DLL put in Dependencies\ was silently ignored.
 foreach($name in @('nvngx_dlss.dll','nvngx_dlssnr.dll')){
     $installed=SafePath $root ('host64\'+$name);$supplied=Join-Path $PSScriptRoot ('Dependencies\'+$name)
+    if($null -ne $GuidedFiles){
+        # GUI checks only explicit selections and this profile's existing files.
+        $candidate=if($GuidedFiles.ContainsKey($name)){$GuidedFiles[$name]}else{$installed}
+        if(![IO.File]::Exists($candidate) -or [IO.Path]::GetFileName($candidate) -ne $name -or (Hash $candidate) -notin $spec.Hashes[$name]){
+            $problems.Add("Select verified file $name")
+            continue
+        }
+        if(!(IsX64 $candidate)){throw "$name must be a valid x64 DLL."}
+        $runtime[$name]=$candidate
+        continue
+    }
     if($LocalRuntimeFolder -and !(Test-Path -LiteralPath $installed) -and !(Test-Path -LiteralPath $supplied)){
         $candidate=Join-Path $LocalRuntimeFolder $name
         $expected=if($name -eq 'nvngx_dlss.dll'){'3975567B8943C53ACCE397F2B72380092F84F162D00B0D2C7D08A1025C563983'}else{'8270B350CD82DE5CE89806872CDD6B6A9249B80836B91BBEB3573470744CC206'}
