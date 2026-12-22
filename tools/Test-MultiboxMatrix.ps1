@@ -88,7 +88,7 @@ class Fixture {
     foreach($offMode in $false,$true){
         $rejected=$false
         try{New-GameLink $work $work "$work\VanaCore.exe" 'vanacore.demo.ini' $offMode 'test'|Out-Null}
-        catch{if($_.Exception.Message -notmatch 'cannot make a shortcut'){throw};$rejected=$true}
+        catch{if($_.Exception.Message -notmatch 'can''t make a shortcut'){throw};$rejected=$true}
         Require-Test $rejected 'Direct VanaCore must remain launcher-managed'
     }
     'PASS VanaCore direct INI shortcuts refused for both modes'
