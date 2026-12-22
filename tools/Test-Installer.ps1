@@ -44,6 +44,7 @@ Assert ($cfg -notmatch '(\r?\n){2}' -and !$cfg.StartsWith("`r`n") -and $cfg.Ends
 Assert ($cfg -match '(?m)^work_sharpness=0.49\r?$' -and $cfg -match '(?m)^hold_tolerance=0.040\r?$') 'fresh: tested cfg keys written'
 Assert ($cfg -match '(?m)^async_home=1\r?$' -and $cfg -match '(?m)^hold_strength=0.182\r?$' -and $cfg -match '(?m)^work_upscale=1\r?$') 'fresh: forced 1.17.0 stack keys written'
 $rs = Get-Content -Raw "$f\ReShade.ini"
+Assert ($rs -match '(?m)^TutorialProgress=4\r?$') 'fresh: ReShade tutorial banner off'
 Assert ($rs -match 'FilterResolutionWidth=4096' -and $rs -match 'UseAspectRatioHeuristics=4') 'fresh: depth filter written'
 Assert ($rs -notmatch '[A-Z]:\\') 'fresh: ReShade.ini has no absolute paths'
 Assert (($out -join "`n") -match 'Optional lighting pack not installed') 'fresh: missing lighting pack reported'
@@ -84,6 +85,7 @@ $cfg = Get-Content -Raw "$k2\dlss5-feed.cfg"
 Assert ($cfg -match '(?m)^cast_key=119\r?$' -and $cfg -match '(?m)^cast_mods=4\r?$') 'custom cast key kept'
 Assert ((Get-Content -Raw "$g\host64\ReShade.ini") -match 'KeyOverlay=35') 'existing helper ReShade.ini kept'
 $rs = Get-Content -Raw "$e\ReShade.ini"
+Assert ($rs -match '(?m)^TutorialProgress=4\r?$') 'existing: ReShade tutorial banner off'
 Assert ($rs -match 'PresetPath=.\\mine.ini' -and $rs -match 'FilterResolutionWidth=2048') 'existing: preset and user depth filter kept'
 
 # 3. Explicit -DepthFilter overrides

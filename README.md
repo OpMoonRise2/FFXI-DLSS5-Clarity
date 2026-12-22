@@ -201,8 +201,8 @@ Windower on retail: see [Windower 4](#windower-4); the game-folder copy above is
 
 ## VanaCore (CatsEyeXI)
 
-First seen working in game on 2026-12-21 (CatsEyeXI, VanaCore 0.9.81, RTX 4060): effects, the helper window and the
-neural pass, at the character select screen. Play in zones is not confirmed yet. Clarity can only load while VanaCore's renderer is **DirectX 8 (game's)**. On DirectX 12,
+First seen working in game on 2026-12-21 (CatsEyeXI, VanaCore 0.9.81, RTX 4060): effects, the helper window, the
+neural pass and the hotkeys, at character select and in a zone. Longer play is not confirmed yet. Clarity can only load while VanaCore's renderer is **DirectX 8 (game's)**. On DirectX 12,
 11 and 9 VanaCore draws the game itself and Clarity cannot work there: use VanaCore's built-in DLSS instead
 (`/vana`, DLSS panel). While you are on DirectX 8, VanaCore's own DirectX 12 effects are off.
 
@@ -426,6 +426,7 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
   for it (1.3.6 put it only beside `VanaCore.exe`, where it was never loaded), the depth filter follows the profile's
   background resolution, and a profile is read on its own, as VanaCore does. Windower: `Install.cmd` makes the
   **Clarity <profile> - Windower** and OFF desktop shortcuts too, and the multibox steps say to start the main from it.
+  ReShade's F5 tutorial banner is now off on every install, not just Windower.
 
 - **1.3.6** Replaces the withdrawn 1.3.4 and 1.3.5. Windower uses the stock ReShade again: start your main from
   the **Clarity <profile> - Windower** desktop shortcut, which keeps Windower console text and binds out of the game

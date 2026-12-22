@@ -552,8 +552,6 @@ if($win){
     $rs=SetIni $rs 'DEPTH' 'FilterResolutionWidth' "$($win.Profiles[0].BgW)"
     $rs=SetIni $rs 'DEPTH' 'FilterResolutionHeight' "$($win.Profiles[0].BgH)"
     $rs=SetIni $rs 'DEPTH' 'UseAspectRatioHeuristics' '4'
-    # The Windower main runs with ReShade's input hooks off, so F5 cannot dismiss the first-run tutorial banner.
-    if($rs -notmatch '(?im)^TutorialProgress=4'){$rs=SetIni $rs 'OVERLAY' 'TutorialProgress' '4'}
 }elseif($retail -and $retail.BgW -and !$PSBoundParameters.ContainsKey('DepthFilter')){
     # Retail: the background resolution from the registry, which the FFXI Config tool rewrites (often not square).
     $rs=SetIni $rs 'DEPTH' 'FilterResolutionWidth' "$($retail.BgW)"
@@ -564,6 +562,9 @@ if($win){
     $rs=SetIni $rs 'DEPTH' 'FilterResolutionHeight' "$DepthFilter"
     $rs=SetIni $rs 'DEPTH' 'UseAspectRatioHeuristics' '4'
 }
+# ReShade keeps its first-run tutorial banner over the game until this is 4. A Windower main cannot
+# dismiss it with F5 at all (its ReShade input hooks are off).
+if($rs -notmatch '(?im)^TutorialProgress=4'){$rs=SetIni $rs 'OVERLAY' 'TutorialProgress' '4'}
 $changes['ReShade.ini']=@{Text=$rs}
 function New-OffLauncher([string]$exe,[string]$profile) {
     # Windower requires elevation. Set the per-process overrides only on the far side of UAC.
