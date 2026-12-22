@@ -22,7 +22,7 @@ This project is glue and a small patch on top of other people's work. Thank you 
 | dgVoodoo2 (`d3d8.dll`) | Dege | freeware; its readme allows shipping "your game or game mod with individual dgVoodoo files included" | https://dege.freeweb.hu/dgVoodoo2/ |
 
 Licence texts are in `licenses\` and in every release zip. Corresponding source for the two GPL binaries:
-`host64\winmm.dll` is built from the FFXI fork above at tag `v1.2.1-ffxi`; `host64\nvngx.dll_dlssnr.dll`
+`host64\winmm.dll` is built from the FFXI fork above at tag `v1.2.2-ffxi`; `host64\nvngx.dll_dlssnr.dll`
 is byte-identical to the forwarder in Dagherbou's release `v0.2.0-patch1`, built from that tag.
 
 dgVoodoo's readme also says it may not be bundled "inside launchers or frameworks, for general use across

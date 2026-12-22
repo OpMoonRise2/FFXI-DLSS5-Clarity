@@ -1,5 +1,14 @@
 # Changes
 
+- **1.3.8**
+  - **Fixes a video memory leak.** If your graphics card ran out of memory while Clarity was starting, Clarity kept
+    asking for more and never gave back what it already had. Now it gives the memory back and turns the DLSS 5 effect off.
+    The game keeps running.
+  - Clarity checks how much video memory is free before it starts DLSS 5, and writes it in `OptiScaler.log`.
+  - **Ctrl+Shift+F1 to F6** only work while your main's window or its DLSS 5 Feed host window is in front. Before, pressing
+    them in any window changed your main.
+  - Only `host64\winmm.dll` changed. Setup is the same as in 1.3.7.
+
 - **1.3.7**
   - **VanaCore on DirectX 8 works.** 1.3.6 put a file in the wrong folder, so the game never loaded Clarity.
   - **Clarity Setup is easier to read.** Every screen and message is rewritten, and no PowerShell window opens behind it.

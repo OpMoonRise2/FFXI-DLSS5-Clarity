@@ -7,7 +7,7 @@ on:
     inputs:
       base_release:
         description: Release whose payload binaries are reused
-        default: v1.3.3
+        default: v1.3.8
   push:
     paths: ['installer/**', 'tools/**', 'multibox/**', 'defaults/**', 'presets/**', '.github/workflows/installer-tests.yml']
 jobs:
@@ -21,7 +21,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ inputs.base_release || 'v1.3.3' }}
+          BASE: ${{ inputs.base_release || 'v1.3.8' }}
         run: |
           gh release download $env:BASE --repo $env:GITHUB_REPOSITORY --pattern '*.zip' --dir base
           Expand-Archive (Get-ChildItem base\*.zip).FullName -DestinationPath base\x

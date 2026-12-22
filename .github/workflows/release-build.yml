@@ -12,7 +12,7 @@ on:
         required: true
       base_release:
         description: Release whose third-party payload binaries are reused
-        default: v1.3.3
+        default: v1.3.8
   push:
     branches: ['signing/**']
     paths: ['installer/**', 'tools/**', '.signpath/**', '.github/workflows/release-build.yml']
@@ -24,7 +24,7 @@ jobs:
     runs-on: windows-latest
     env:
       VERSION: ${{ inputs.version || format('0.0.0-ci.{0}', github.run_number) }}
-      BASE: ${{ inputs.base_release || 'v1.3.3' }}
+      BASE: ${{ inputs.base_release || 'v1.3.8' }}
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the base release's payload
