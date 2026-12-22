@@ -45,11 +45,6 @@ jobs:
           Copy-Item (Get-ChildItem dist -Directory)[0].FullName $out -Recurse
           & .\tools\Build-Setup.ps1 -OutputFolder $out -Unsigned
           & .\tools\Test-SetupWindow.ps1 -Package $out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: clarity-setup-unsigned
-          path: ${{ runner.temp }}/unsigned/Clarity Setup.exe
-          retention-days: 1
       - name: Installer tests (Windows PowerShell 5.1)
         shell: powershell
         run: |
