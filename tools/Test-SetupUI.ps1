@@ -48,14 +48,29 @@ try {
     'PASS default profile and preflight'
     $lnk=New-GameLink $testRoot $testRoot "$testRoot\Windower.exe" 'Main' $false 'Main' -WindowerMain
     $saved=$shell.CreateShortcut($lnk)
-    if([IO.Path]::GetFileName($lnk) -ne 'Clarity Main - Windower.lnk' -or $saved.TargetPath -ne "$testRoot\FFXI-Clarity-multibox\ClarityOff.exe" -or $saved.Arguments -ne ('--main "'+"$testRoot\Windower.exe"+'" "Main"')){throw "Wrong Windower main link $($saved.Arguments)"}
+    if([IO.Path]::GetFileName($lnk) -ne 'Clarity Main - ON.lnk' -or $saved.TargetPath -ne "$testRoot\FFXI-Clarity-multibox\ClarityOff.exe" -or $saved.Arguments -ne ('--main "'+"$testRoot\Windower.exe"+'" "Main"')){throw "Wrong Windower main link $($saved.Arguments)"}
     $again=New-GameLink $testRoot $testRoot "$testRoot\Windower.exe" 'Main' $false 'Main' -WindowerMain
     if($again -ne $lnk){throw 'Windower main link not reusable on reinstall'}
+    # An update from 1.3.6 replaces its "- Windower" shortcut; a stranger's shortcut with that name stays.
+    $old=$shell.CreateShortcut("$testRoot\Clarity Main - Windower.lnk");$old.TargetPath=$saved.TargetPath;$old.Arguments=$saved.Arguments;$old.WorkingDirectory=$testRoot;$old.Description='Clarity Windower  Main';$old.Save()
+    $null=New-GameLink $testRoot $testRoot "$testRoot\Windower.exe" 'Main' $false 'Main' -WindowerMain
+    if(Test-Path -LiteralPath "$testRoot\Clarity Main - Windower.lnk"){throw '1.3.6 shortcut left behind'}
+    $old=$shell.CreateShortcut("$testRoot\Clarity Main - Windower.lnk");$old.TargetPath="$testRoot\Windower.exe";$old.Save()
+    $null=New-GameLink $testRoot $testRoot "$testRoot\Windower.exe" 'Main' $false 'Main' -WindowerMain
+    if(!(Test-Path -LiteralPath "$testRoot\Clarity Main - Windower.lnk")){throw 'Deleted a shortcut Clarity did not make'}
+    Remove-Item -LiteralPath "$testRoot\Clarity Main - Windower.lnk"
+    # Another launcher's main already has the short name: keep it and use the longer name.
+    $null=New-Item -ItemType Directory -Path "$testRoot\taken","$testRoot\taken-links"
+    [IO.File]::WriteAllText("$testRoot\taken\Ashita-cli.exe",'')
+    $first=New-GameLink "$testRoot\taken-links" $testRoot "$testRoot\taken\Ashita-cli.exe" 'Main' $false 'Main' -NoReplace
+    $second=New-GameLink "$testRoot\taken-links" $testRoot "$testRoot\Windower.exe" 'Main' $false 'Main' -WindowerMain
+    if((Split-Path $second -Leaf) -ne 'Clarity Main - Windower - ON.lnk' -or $shell.CreateShortcut($first).TargetPath -ne "$testRoot\taken\Ashita-cli.exe"){throw "Shared name: $second"}
+    'PASS main shortcut is named ON, replaces the 1.3.6 one, and leaves other shortcuts alone'
     Remove-Item -LiteralPath $lnk
     $said=@(Add-WindowerLinks $testRoot $testRoot "$testRoot\Windower.exe" @('Main') @('Alts'))
     $off=$shell.CreateShortcut("$testRoot\Clarity Alts - OFF.lnk")
-    if(!(Test-Path -LiteralPath $lnk) -or $off.Arguments -ne ('--off "'+"$testRoot\Windower.exe"+'" "Alts"') -or ($said -join ' ') -notmatch 'Clarity Main - Windower.*Clarity Alts - OFF' -or $said -match 'WARNING'){throw "Install.cmd links: $said"}
-    if((Get-MainStart 'Main') -notmatch 'Clarity Main - Windower'){throw 'Main start text'}
+    if(!(Test-Path -LiteralPath $lnk) -or $off.Arguments -ne ('--off "'+"$testRoot\Windower.exe"+'" "Alts"') -or ($said -join ' ') -notmatch 'Clarity Main - ON.*Clarity Alts - OFF' -or $said -match 'WARNING'){throw "Install.cmd links: $said"}
+    if((Get-MainStart 'Main') -notmatch 'Clarity Main - ON'){throw 'Main start text'}
     Remove-Item -LiteralPath $lnk,"$testRoot\Clarity Alts - OFF.lnk"
     'PASS Install.cmd makes the same main and OFF shortcuts'
     'PASS Windower main link starts ClarityOff.exe --main and is replaced on reinstall'

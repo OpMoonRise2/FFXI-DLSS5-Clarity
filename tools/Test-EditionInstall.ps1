@@ -14,7 +14,7 @@ function New-GameLink {
     param($folder,$root,$file,$profile,$disabled,$label,[switch]$NoReplace,[switch]$WindowerMain)
     if(!$WindowerMain -or $disabled -or $profile -ne 'Main' -or [IO.Path]::GetFileName($file) -ne 'Windower.exe'){throw 'Unexpected shortcut'}
     $script:mainLinks++
-    "$folder\Clarity $label - Windower.lnk"
+    "$folder\Clarity $label - ON.lnk"
 }
 function Confirm-Setup($text){$script:offAsked++;'No'}
 function Request-RuntimeFiles($Owner,$Spec,$Names,$Target,$Installing){
@@ -78,7 +78,7 @@ try{
         $dest=Split-Path $loader
         $script:mainLinks=0;$script:offAsked=0
         Run-Setup Install -Quick
-        if($summary.Text -ne 'Clarity installed' -or $script:asked -ne 1){throw "$edition $($log.Text)"}
+        if($summary.Text -ne 'Clarity is installed' -or $script:asked -ne 1){throw "$edition $($log.Text)"}
         foreach($file in 'nvngx_dlss.dll','nvngx_dlssnr.dll'){
             if((Get-FileHash "$dest\host64\$file").Hash -ne (Get-FileHash "$NvidiaDir\$file").Hash){throw "$edition runtime mismatch"}
         }
@@ -87,9 +87,9 @@ try{
         if(Get-Item -LiteralPath "$dest\FFXI-Clarity-multibox\ClarityOff.exe" -Stream Zone.Identifier -ErrorAction SilentlyContinue){throw "$edition installed launcher still marked as downloaded"}
         if($edition -eq 'Windower'){
             $xml=[xml]((Get-Content "$dir\settings.xml" -Raw) -replace '^<\?xml[^>]*\?>','')
-            if($script:mainLinks -ne 1 -or $script:offAsked -ne 1 -or $how.Text -notmatch 'Clarity Main - Windower'){throw "Windower main shortcut not made: $($how.Text)"}
+            if($script:mainLinks -ne 1 -or $script:offAsked -ne 1 -or $how.Text -notmatch 'Clarity Main - ON'){throw "Windower main shortcut not made: $($how.Text)"}
             if(!$xml.settings.profile[0].supersampling -or $xml.settings.profile[1].supersampling){throw 'Windower main/alt settings wrong'}
-            'PASS Windower main gets the stock ReShade, its settings and a Clarity Main - Windower shortcut; alt offered OFF'
+            'PASS Windower main gets the stock ReShade, its settings and a Clarity Main - ON shortcut; alt offered OFF'
         }
         $backup=Get-ChildItem $dest -Directory -Filter 'FFXI-Clarity-backup-*'
         & "$Package\Setup.ps1" -Action Restore -Target $dest -Backup $backup.FullName|Out-Null

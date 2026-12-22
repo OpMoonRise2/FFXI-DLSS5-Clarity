@@ -16,6 +16,35 @@ function Get-SetupBackups($entries){
         }
     }
 }
+# The name the shortcut will get, shown while the player types or switches between ON and OFF.
+function Update-ShortcutPreview($page){
+    $mode=if($page.Controls['EnabledMode'].Checked){'ON'}else{'OFF'}
+    $page.Controls['Preview'].Text="Name on your desktop:  Clarity $($page.Controls['Alias'].Text.Trim()) - $mode"
+}
+# Fills the tab that was just opened: installed profiles on Shortcuts, backups on Restore.
+function Update-OptionsTab($tabs){
+    if($tabs.SelectedTab.Text -notin 'Restore','Shortcuts'){return}
+    try{
+        $tabs.UseWaitCursor=$true
+        $entries=@(Get-ClientCatalog)
+        if($script:extraRoot){$entries+=@(Get-ClientCatalog -Roots @($script:extraRoot))}
+        $page=$tabs.SelectedTab
+        if($page.Text -eq 'Restore'){
+            $list=$page.Controls['Backups']
+            $list.Items.Clear()
+            $list.Tag=@(Get-SetupBackups $entries|Sort-Object Date -Descending)
+            foreach($item in $list.Tag){[void]$list.Items.Add($item.Title)}
+            $page.Controls['Undo'].Enabled=($list.Items.Count -gt 0)
+            $page.Controls['Location'].Text=if($list.Items.Count){'Pick a backup to see its game folder.'}else{'No backups found. If your game is in an unusual place, close Options, click Scan folder and pick that folder.'}
+        }else{
+            $list=$page.Controls['Profiles']
+            $list.Items.Clear()
+            $list.Tag=@($entries|Where-Object {[IO.File]::Exists((Join-Path (Split-Path $_.Game) 'FFXI-Clarity-multibox\ClarityOff.exe'))}|Sort-Object Path,Profile -Unique)
+            foreach($item in $list.Tag){[void]$list.Items.Add("$($item.Kind)   /   $($item.Name)")}
+            if($list.Items.Count){$list.Enabled=$true;$list.SelectedIndex=0}else{[void]$list.Items.Add('Install Clarity first.');$list.SelectedIndex=0;$list.Enabled=$false}
+        }
+    }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Clarity')}finally{$tabs.UseWaitCursor=$false}
+}
 function Get-OptionsForm {
     $window=New-Object Windows.Forms.Form
     $window.Icon=$form.Icon
@@ -52,95 +81,80 @@ function Get-OptionsForm {
         $head.Font=New-Object Drawing.Font('Segoe UI Semibold',15)
         $page
     }
-    $page=Page 'Shortcuts' 'Start other accounts with Clarity off'
-    $null=Item Label 'Setup offers this after installing. Here you can add more: choose a profile, keep or change the name, and choose OFF (no Clarity) or ON. Use one OFF shortcut for every extra account.' 22 62 640 65
+    $page=Page 'Shortcuts' 'Make a desktop shortcut'
+    $null=Item Label 'Pick a profile, then pick Clarity ON or Clarity OFF. Use ON for your main and OFF for your other accounts.' 22 62 640 65
     $profileList=Item ComboBox '' 22 135 645 32
     $profileList.DropDownStyle='DropDownList'
     $profileList.Name='Profiles'
     $profileList.Add_SelectedIndexChanged({if($this.Enabled -and $this.SelectedIndex -ge 0 -and $this.Tag){$this.Parent.Controls['Alias'].Text=Get-ProfileTitle $this.Tag[$this.SelectedIndex].Profile}})
-    $null=Item Label 'Shortcut name (Alts creates Clarity Alts - OFF on your desktop)' 22 183 640 26
+    $null=Item Label 'Shortcut name' 22 183 640 26
     $aliasBox=Item TextBox '' 22 212 645 30
     $aliasBox.Name='Alias'
-    $enabled=Item RadioButton 'ON   Enhanced graphics' 22 255 285 35
+    $aliasBox.Add_TextChanged({Update-ShortcutPreview $this.Parent})
+    $enabled=Item RadioButton 'Clarity ON  (your main)' 22 255 285 35
     $enabled.Name='EnabledMode'
-    $disabled=Item RadioButton 'OFF   No Clarity effects' 324 255 325 35
+    $enabled.Add_CheckedChanged({Update-ShortcutPreview $this.Parent})
+    $disabled=Item RadioButton 'Clarity OFF  (your other accounts)' 324 255 325 35
     $disabled.Checked=$true
-    $create=Item Button 'Create desktop shortcut' 22 308 245 40
+    $preview=Item Label '' 22 293 645 26
+    $preview.Name='Preview'
+    Update-ShortcutPreview $page
+    $create=Item Button 'Make shortcut' 22 325 245 40
     $create.Add_Click({
         try{
             $page=$this.Parent
             $list=$page.Controls['Profiles']
-            if(!$list.Enabled -or $list.SelectedIndex -lt 0){throw 'Choose an installed profile.'}
+            if(!$list.Enabled -or $list.SelectedIndex -lt 0){throw 'Pick a profile first.'}
             $entry=$list.Tag[$list.SelectedIndex]
             $aliasText=$page.Controls['Alias'].Text.Trim()
-            if(!$aliasText -or $aliasText.Length -gt 70 -or $aliasText.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0){throw 'Enter a short name without special filename characters.'}
+            if(!$aliasText -or $aliasText.Length -gt 70 -or $aliasText.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0){throw 'Type a shorter name, without any of these: \ / : * ? " < > |'}
             $root=Split-Path $entry.Game
-            if((Resolve-Game $entry.Path $entry.Profile) -ne $entry.Game){throw 'The selected profile changed. Reopen Options.'}
-            if(!$page.Controls['EnabledMode'].Checked -and (Test-OffBlocked $root)){throw 'This ReShade.ini sets [INSTALL] BasePath, so an OFF shortcut cannot switch Clarity off. Remove that line first.'}
-            $mode=if(!$page.Controls['EnabledMode'].Checked){'OFF'}elseif([IO.Path]::GetFileName($entry.Path) -eq 'Windower.exe'){'Windower'}else{'ON'}
-            if([Windows.Forms.MessageBox]::Show("Add Clarity $aliasText - $mode to your desktop for $($entry.Name)?",'Create shortcut','YesNo','Question','Button2') -ne 'Yes'){return}
+            if((Resolve-Game $entry.Path $entry.Profile) -ne $entry.Game){throw 'This profile changed while Options was open. Close Options and open it again.'}
+            if(!$page.Controls['EnabledMode'].Checked -and (Test-OffBlocked $root)){throw 'Your ReShade.ini sets [INSTALL] BasePath, so an OFF shortcut can''t turn Clarity off. Delete that line first.'}
+            $mode=if($page.Controls['EnabledMode'].Checked){'ON'}else{'OFF'}
+            if([Windows.Forms.MessageBox]::Show("Put a shortcut named Clarity $aliasText - $mode on your desktop?",'Make shortcut','YesNo','Question','Button2') -ne 'Yes'){return}
             $enabled=$page.Controls['EnabledMode'].Checked;$winMain=$enabled -and [IO.Path]::GetFileName($entry.Path) -eq 'Windower.exe'
             $dest=New-GameLink $script:desktopFolder $root $entry.Path $entry.Profile (!$enabled) $aliasText -NoReplace:(!$winMain) -WindowerMain:$winMain
-            [void][Windows.Forms.MessageBox]::Show("Created $dest",'Clarity')
+            [void][Windows.Forms.MessageBox]::Show("$([IO.Path]::GetFileNameWithoutExtension($dest)) is on your desktop.",'Clarity')
         }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Shortcuts')}
     })
-    $page=Page 'NVIDIA files' 'Choose your NVIDIA files'
-    $null=Item Label 'You can add both DLLs now or wait until you choose a profile. Setup checks only the files you choose and the selected installation.' 22 65 645 70
-    $null=Item Label 'Drag the extracted DLLs into the next window or use Browse. Setup checks the SHA-256 of each file for your GPU.' 22 144 645 65
-    $null=Item Label 'Your selections last until you close Setup. Keep the original files in place until installation finishes.' 22 221 640 65
+    $page=Page 'NVIDIA files' 'Add your NVIDIA files'
+    $null=Item Label 'Clarity needs two NVIDIA files that we are not allowed to include. Add them here, or Setup will ask for them when you install.' 22 65 645 70
+    $null=Item Label 'Click the button below, then drag the two files into the window that opens. Setup checks that they are the right versions for your graphics card.' 22 144 645 65
+    $null=Item Label 'Setup forgets the files when you close it. Do not move or delete them until Clarity is installed.' 22 221 640 65
     $import=Item Button 'Add NVIDIA files...' 22 306 250 40
     $import.Add_Click({
         try{
             $adapters=@(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue|ForEach-Object Name)
-            $picked=Request-RuntimeFiles ($this.FindForm()) (Get-RuntimeSpec $adapters) @('nvngx_dlss.dll','nvngx_dlssnr.dll') 'Use these files for installs in this Setup session.' $false
-            if($picked){$script:runtimeChoices=$picked;$this.Text='Files verified - change...'}
+            $picked=Request-RuntimeFiles ($this.FindForm()) (Get-RuntimeSpec $adapters) @('nvngx_dlss.dll','nvngx_dlssnr.dll') 'Setup uses these files until you close it.' $false
+            if($picked){$script:runtimeChoices=$picked;$this.Text='Files added. Change...'}
         }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'NVIDIA files')}
     })
-    $page=Page 'Restore' 'Undo a Clarity installation'
-    $null=Item Label 'Choose a backup below. Restore returns files to their previous versions and moves files added by Clarity out of the game folder. Desktop shortcuts stay in place.' 22 63 645 68
-    $null=Item Label 'Close the game first. Start with the newest backup for that installation. Setup checks for changed files before restoring.' 22 137 645 55
+    $page=Page 'Restore' 'Remove Clarity or go back'
+    $null=Item Label 'Setup made a backup each time you installed. Pick one to put your files back the way they were before that install. Desktop shortcuts are not removed.' 22 63 645 68
+    $null=Item Label 'Close the game first. If you installed more than once, start with the newest backup.' 22 137 645 55
     $backups=Item ComboBox '' 22 202 645 32
     $backups.Name='Backups'
     $backups.DropDownStyle='DropDownList'
-    $location=Item Label 'Select a backup to see its game folder.' 22 250 645 55
+    $location=Item Label 'Pick a backup to see its game folder.' 22 250 645 55
     $location.Name='Location'
     $backups.Add_SelectedIndexChanged({if($this.SelectedIndex -ge 0){$this.Parent.Controls['Location'].Text=$this.Tag[$this.SelectedIndex].Root}})
-    $undo=Item Button 'Review restore' 22 314 220 40
+    $undo=Item Button 'Restore' 22 314 220 40
     $undo.Name='Undo'
     $undo.Add_Click({
         try{
             $list=$this.Parent.Controls['Backups']
-            if($list.SelectedIndex -lt 0){throw 'Choose a backup first.'}
+            if($list.SelectedIndex -lt 0){throw 'Pick a backup first.'}
             $choice=$list.Tag[$list.SelectedIndex]
-            if([Windows.Forms.MessageBox]::Show("Restore $($choice.Title) in $($choice.Root)?",'Confirm restore','YesNo','Question','Button2') -ne 'Yes'){return}
+            if([Windows.Forms.MessageBox]::Show("Put back the files from $($choice.Title)?`r`n`r`nGame folder: $($choice.Root)",'Restore','YesNo','Question','Button2') -ne 'Yes'){return}
             $result=& "$PSScriptRoot\Setup.ps1" -Action Restore -Target $choice.Root -Backup $choice.Backup
-            [void][Windows.Forms.MessageBox]::Show(($result -join [Environment]::NewLine),'Restore complete')
+            [void][Windows.Forms.MessageBox]::Show(($result -join [Environment]::NewLine),'Restore')
             $this.FindForm().Close()
         }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Restore')}
     })
-    $tabs.Add_SelectedIndexChanged({
-        if($this.SelectedTab.Text -notin 'Restore','Shortcuts'){return}
-        try{
-            $this.UseWaitCursor=$true
-            $entries=@(Get-ClientCatalog)
-            if($script:extraRoot){$entries+=@(Get-ClientCatalog -Roots @($script:extraRoot))}
-            $page=$this.SelectedTab
-            if($page.Text -eq 'Restore'){
-                $list=$page.Controls['Backups']
-                $list.Items.Clear()
-                $list.Tag=@(Get-SetupBackups $entries|Sort-Object Date -Descending)
-                foreach($item in $list.Tag){[void]$list.Items.Add($item.Title)}
-                $page.Controls['Undo'].Enabled=($list.Items.Count -gt 0)
-                $page.Controls['Location'].Text=if($list.Items.Count){'Select a backup to see its game folder.'}else{'No backups found. Use Scan folder on the home screen for another library.'}
-            }else{
-                $list=$page.Controls['Profiles']
-                $list.Items.Clear()
-                $list.Tag=@($entries|Where-Object {[IO.File]::Exists((Join-Path (Split-Path $_.Game) 'FFXI-Clarity-multibox\ClarityOff.exe'))}|Sort-Object Path,Profile -Unique)
-                foreach($item in $list.Tag){[void]$list.Items.Add("$($item.Kind)   /   $($item.Name)")}
-                if($list.Items.Count){$list.Enabled=$true;$list.SelectedIndex=0}else{[void]$list.Items.Add('Install Clarity on a profile first.');$list.SelectedIndex=0;$list.Enabled=$false}
-            }
-        }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Clarity')}finally{$this.UseWaitCursor=$false}
-    })
+    $tabs.Add_SelectedIndexChanged({Update-OptionsTab $this})
+    # The first tab is already selected when the window opens, so no change event fills it.
+    $window.Add_Shown({Update-OptionsTab $this.Controls[0]})
     $page=$window
     $done=Item Button 'Done' 553 442 160 40
     $done.DialogResult='OK'

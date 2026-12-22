@@ -27,22 +27,22 @@ function Get-OtherProfiles($main){
 }
 # How the main is started: Windower mains only keep their keys right through their own shortcut.
 function Get-MainStart($main){
-    if($client.Text -like '*\Windower.exe'){return "Start your main with Clarity $(Get-ProfileTitle $main) - Windower."}
+    if($client.Text -like '*\Windower.exe'){return "Start your main with Clarity $(Get-ProfileTitle $main) - ON."}
     'Start your main as usual.'
 }
 function Add-OffShortcuts($root,$main){
-    if($client.Text -match '\\VanaCore[^\\]*$'){return 'Start the game from your launcher as usual. Before you change the renderer back, undo Clarity with Options > Restore.'}
+    if($client.Text -match '\\VanaCore[^\\]*$'){return 'Start the game from your launcher as usual. Before you switch the renderer back, remove Clarity in Options > Restore.'}
     $others=@(Get-OtherProfiles $main)
-    if(!$others.Count){return 'Playing more accounts on this same profile? Options > Shortcuts makes a Clarity OFF shortcut for them.'}
-    if(![IO.File]::Exists("$root\FFXI-Clarity-multibox\ClarityOff.exe")){return 'Options > Shortcuts makes Clarity OFF shortcuts for your other accounts.'}
-    if(Test-OffBlocked $root){return 'Your ReShade.ini sets [INSTALL] BasePath, so OFF shortcuts cannot switch Clarity off. Remove that line, then use Options > Shortcuts.'}
+    if(!$others.Count){return 'If you play more than one account on this profile, go to Options > Shortcuts and make a Clarity OFF shortcut for the others.'}
+    if(![IO.File]::Exists("$root\FFXI-Clarity-multibox\ClarityOff.exe")){return 'To make Clarity OFF shortcuts for your other accounts, go to Options > Shortcuts.'}
+    if(Test-OffBlocked $root){return 'Your ReShade.ini sets [INSTALL] BasePath, so OFF shortcuts can't turn Clarity off. Delete that line, then go to Options > Shortcuts.'}
     $todo=@($others|Where-Object {![IO.File]::Exists((Join-Path $script:desktopFolder ((('Clarity '+(Get-ProfileTitle $_)+' - OFF') -replace '[\\/:*?"<>|]','_')+'.lnk')))})
     $names=@($others|ForEach-Object {'Clarity '+(Get-ProfileTitle $_)+' - OFF'})
-    if(!$todo.Count){return "Start your other accounts with $($names -join ', ') on your desktop."}
+    if(!$todo.Count){return "Start your other accounts from the desktop with $($names -join ', ')."}
     $list=@($todo|ForEach-Object {Get-ProfileTitle $_}) -join ', '
-    if((Confirm-Setup "Do you play more than one account?`r`n`r`nSetup can add a desktop shortcut that starts $list with Clarity off. Use it for every extra account. $(Get-MainStart $main)`r`n`r`nAdd the shortcut?") -ne 'Yes'){return 'No shortcut added. Options > Shortcuts can add one later.'}
+    if((Confirm-Setup "Do you play more than one account?`r`n`r`nSetup can make a desktop shortcut that starts $list with Clarity off. Use it for all your other accounts. $(Get-MainStart $main)`r`n`r`nMake the shortcut?") -ne 'Yes'){return 'No shortcut was made. You can make one later in Options > Shortcuts.'}
     foreach($p in $todo){$null=New-GameLink $script:desktopFolder $root $client.Text $p $true (Get-ProfileTitle $p) -NoReplace}
-    "Start every extra account with $($names -join ', ') on your desktop."
+    "Start your other accounts from the desktop with $($names -join ', ')."
 }
 $form=New-Object Windows.Forms.Form
 $form.Icon=[Drawing.Icon]::new("$PSScriptRoot\Artwork\Clarity.ico")
@@ -68,7 +68,7 @@ function ActionButton($caption,$x,$y,$width,$action){
     $b.Tag=$action
     $b.Add_Click({
         $form.UseWaitCursor=($this.Text -ne 'Options')
-        try { & $this.Tag } catch {$summary.Text="Setup stopped";$how.Text=$_.Exception.Message;$log.AppendText("`r`n"+$_.Exception.Message+"`r`n");[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Clarity')}
+        try { & $this.Tag } catch {$summary.Text="Something went wrong";$how.Text=$_.Exception.Message;$log.AppendText("`r`n"+$_.Exception.Message+"`r`n");[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Clarity')}
         finally {$form.UseWaitCursor=$false}
     })
 }
@@ -81,16 +81,16 @@ function Select-Client($path,$preferred){
         $display=if($p){$p}else{'Launcher default'}
         [void]$on.Items.Add($display)
     }
-    if(!$profiles.Count){throw 'Create a profile in your launcher first.'}
+    if(!$profiles.Count){throw 'This launcher has no profiles yet. Make one in the launcher, then try again.'}
     $on.SelectedIndex=[math]::Max(0,[array]::IndexOf($profiles,'Main'))
     $label.Text=[IO.Path]::GetFileName((Split-Path $path))
     if($preferred -or ($PSBoundParameters.ContainsKey("preferred") -and $path -like "*\Windower.exe")){
         $i=[array]::IndexOf($profiles,$preferred)
-        if($i -lt 0){throw 'The saved shortcut refers to a missing profile.'}
+        if($i -lt 0){throw 'That profile is gone. Go back and pick your launcher again.'}
         $on.SelectedIndex=$i
     }elseif($path -like '*\Ashita-cli.exe'){
         $valid=@($profiles|Where-Object {$_ -notlike 'example*' -and (Resolve-Game $path $_)})
-        if(!$valid.Count){throw 'Save a working Ashita profile before opening Setup.'}
+        if(!$valid.Count){throw 'Setup did not find an Ashita profile that starts the game. Make one in Ashita, then try again.'}
         $on.SelectedIndex=[array]::IndexOf($profiles,$valid[0])
         if($valid.Count -gt 1){$on.SelectedIndex=-1}
     }
@@ -98,13 +98,13 @@ function Select-Client($path,$preferred){
 }
 function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
     Sync-Game
-    if(!$game.Text){throw 'No matching game found. Check your saved launcher profile.'}
+    if(!$game.Text){throw 'Setup could not find the game this profile starts. Check the profile in your launcher.'}
     $root=Split-Path $game.Text
     $main=$profiles[$on.SelectedIndex]
-    if($main -match '["\r\n]'){throw 'Invalid profile name.'}
+    if($main -match '["\r\n]'){throw 'This profile name has a character Setup cannot use. Rename it in your launcher.'}
     if([IO.Path]::GetFileName($client.Text) -match '^VanaCore.*\.(exe|bat|cmd)$'){
         $renderer=Get-VanaCoreRenderer $client.Text $main
-        if($renderer -ne 'd3d8'){throw "VanaCore draws this profile with its own renderer (renderer=$renderer), so the game never loads Clarity's files and installing would change nothing. Use VanaCore's built-in DLSS (/vana, DLSS panel), or choose the DirectX 8 renderer (renderer=d3d8) for this profile in your launcher and run Setup again."}
+        if($renderer -ne 'd3d8'){throw "Clarity only works with VanaCore on DirectX 8, and this profile is set to something else (renderer=$renderer). In your launcher, change the renderer to DirectX 8, then run Setup again. If you want to stay on DirectX 12, use VanaCore's own DLSS instead (type /vana in the game)."}
     }
     $params=@{Target=$root;GuidedFiles=$script:runtimeChoices.Clone()}
     if([IO.Path]::GetFileName($client.Text) -match '^VanaCore.*\.(exe|bat|cmd)$'){$vanaIni=Get-VanaCoreIni $client.Text $main;if(!$vanaIni){$vanaIni='vanacore.ini'};$params.VanaCoreIni=Join-Path (Split-Path $client.Text) $vanaIni}
@@ -118,7 +118,7 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
         $current=@(Get-Choices $client.Text)
         if($on.SelectedIndex -ge $current.Count -or $current[$on.SelectedIndex] -ne $main -or
            (Resolve-Game $client.Text $main) -ne $game.Text){
-            throw 'Profiles changed. Select the launcher again.'
+            throw 'Your Windower profiles changed while Setup was open. Pick your launcher again.'
         }
     }
     $log.Visible=$false
@@ -130,29 +130,29 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
         $needed=@($errorsFound | ForEach-Object {$_ -replace '^NEEDED: Select verified file ',''})
         $adapters=@(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object Name)
         $spec=Get-RuntimeSpec $adapters
-        $summary.Text='Clarity is ready to install'
-        $how.Text='Add the required NVIDIA files to finish. No game files have changed.'
+        $summary.Text='Almost ready'
+        $how.Text='Clarity needs NVIDIA files from you before it can install. Nothing has been changed yet.'
         $form.Refresh()
         $selected=Request-RuntimeFiles $form $spec $needed "Install Clarity in $root" $true
         if(!$selected){
-            $summary.Text='Installation cancelled'
-            $how.Text='No game files were changed. Select your launcher to try again.'
+            $summary.Text='Install canceled'
+            $how.Text='Nothing was changed. Pick your launcher to try again.'
             return
         }
         foreach($key in $selected.Keys){$params.GuidedFiles[$key]=$selected[$key]}
         Sync-Game
-        if((Split-Path $game.Text) -ne $root){throw 'The target changed. Select the profile again.'}
+        if((Split-Path $game.Text) -ne $root){throw 'This profile now starts a different game. Pick it again.'}
         $report=@(& "$PSScriptRoot\Setup.ps1" @params -Action Check)
         $summary.Text='Installing Clarity'
     }
     $log.Lines=[string[]]$report
-    if($report -match '^NEEDED:|^WARNING: ReShade.ini sets' -or !($report -match '^File prerequisites passed')){$summary.Text="Installation stopped";$how.Text="No changes were made. Open Details to see why.";return}
+    if($report -match '^NEEDED:|^WARNING: ReShade.ini sets' -or !($report -match '^File prerequisites passed')){$summary.Text="Clarity was not installed";$how.Text="Nothing was changed. Click Show details to see why.";return}
     if($action -eq 'Check'){return}
     if($action -eq 'Install'){
         if(!$params.Windower -and (Test-Path -LiteralPath "$root\dxgi.dll") -and (Test-Path -LiteralPath "$PSScriptRoot\payload\windower\dxgi.dll") -and (Get-FileHash -LiteralPath "$root\dxgi.dll").Hash -eq (Get-FileHash -LiteralPath "$PSScriptRoot\payload\windower\dxgi.dll").Hash){
-            throw 'This game already uses the Windower build. Update through Windower, then use Options > Shortcuts to preserve the keyboard fix.'
+            throw 'Clarity was installed here through Windower. To update it, click Windower instead.'
         }
-        if(!$Quick -and [Windows.Forms.MessageBox]::Show("Install Clarity for $($label.Text)? Existing game files will be backed up.",'Clarity','YesNo') -ne 'Yes'){return}
+        if(!$Quick -and [Windows.Forms.MessageBox]::Show("Install Clarity for $($label.Text)? Setup backs up any files it replaces.",'Clarity','YesNo') -ne 'Yes'){return}
         $log.AppendText("`r`n")
         # Keep explicit inputs stable through the installer's final hash check and copy.
         $locks=[Collections.Generic.List[IO.FileStream]]::new()
@@ -162,20 +162,20 @@ function Run-Setup([ValidateSet("Check","Install")]$action,[switch]$Quick){
             }
             & "$PSScriptRoot\Setup.ps1" @params -Action Install | ForEach-Object {$log.AppendText("$_`r`n")}
         }finally{foreach($stream in $locks){$stream.Dispose()}}
-        if($log.Text -notmatch '(?m)^Installed\. Backup:'){throw 'Setup did not finish.'}
-        $summary.Text='Clarity installed'
+        if($log.Text -notmatch '(?m)^Installed\. Backup:'){throw 'The install did not finish. Click Show details to see why.'}
+        $summary.Text='Clarity is installed'
         if($params.Windower){
             # Windower main: stock ReShade, started with its keyboard hooks off so Windower keeps blocking console text and binds.
             $mainLink=New-GameLink $script:desktopFolder $root $client.Text $main $false (Get-ProfileTitle $main) -WindowerMain
-            $how.Text="Start your main with $([IO.Path]::GetFileNameWithoutExtension($mainLink)) on your desktop (it keeps Windower console text and binds out of the game). "+(Add-OffShortcuts $root $main)
+            $how.Text="Always start your main from the desktop with $([IO.Path]::GetFileNameWithoutExtension($mainLink)). If you start it another way, what you type in the Windower console also shows up in chat. "+(Add-OffShortcuts $root $main)
         }else{
-            $how.Text=$(if($client.Text -match '\\VanaCore[^\\]*$'){(@($report -match '^VanaCore: turn' -replace '^VanaCore: t','T') -join ' ')+' '}else{'Start your main with your usual launcher. '})+(Add-OffShortcuts $root $main)
+            $how.Text=$(if($client.Text -match '\\VanaCore[^\\]*$'){(@($report -match '^VanaCore: turn' -replace '^VanaCore: t','T') -join ' ')+' '}else{'Start your main the way you always do. '})+(Add-OffShortcuts $root $main)
         }
     }
 }
 $client=New-Object Windows.Forms.TextBox
 $game=New-Object Windows.Forms.TextBox
-$null=Widget Label 'Which launcher do you use?' 25 64 710
+$null=Widget Label 'How do you start the game?' 25 64 710
 function Show-Picker($show){
     foreach($control in $form.Controls){
         if($control.Top -ge 276 -and $control -ne $panel){$control.Visible=!$show}
@@ -190,14 +190,14 @@ function Choose-Launcher($kind){
     $client.Clear()
     $game.Clear()
     $on.Items.Clear()
-    $summary.Text="Finding $kind installations"
-    $how.Text="Setup asks before adding any desktop shortcut."
+    $summary.Text="Looking for $kind"
+    $how.Text="This can take a few seconds."
     $log.Text="Looking for $kind..."
     $form.Refresh()
     $script:catalog=@(Get-ClientCatalog)
     if($script:extraRoot){$script:catalog+=@(Get-ClientCatalog -Roots @($script:extraRoot))}
     $items=@(Find-Client $kind | Sort-Object Path,Profile -Unique)
-    if(!$items.Count){throw "No working $kind profile found. Use Scan folder to search your games library, or save a profile in your launcher first."}
+    if(!$items.Count){throw "Setup did not find a $kind profile that starts the game. If your game is in an unusual place, click Scan folder and pick that folder. If you have no profile yet, make one in your launcher first."}
     if($items.Count -eq 1){Use-Client $items[0];return}
     $picker.Items.Clear()
     foreach($entry in $items){
@@ -205,10 +205,10 @@ function Choose-Launcher($kind){
         $row.Tag=$entry
         [void]$row.SubItems.Add((Split-Path $entry.Path))
         $same=@($script:catalog|Where-Object {(Split-Path $_.Game) -eq (Split-Path $entry.Game)})
-        [void]$row.SubItems.Add($(if($same.Count -gt 1){'Shared'}else{'Separate'}))
+        [void]$row.SubItems.Add($(if($same.Count -gt 1){'Shared'}else{'Its own'}))
         [void]$picker.Items.Add($row)
     }
-    $heading.Text="Which $kind server or profile do you use?"
+    $heading.Text="Which $kind profile is your main?"
     Show-Picker $true
     $panel.BringToFront()
 }
@@ -216,21 +216,21 @@ function Use-Client($found){
     Show-Picker $false
     Select-Client $found.Path $found.Profile
     $label.Text=$found.Label
-    $summary.Text="Installing Clarity for "+$found.Kind+" / "+$found.Name
+    $summary.Text="Installing Clarity on "+$found.Name
     $form.Refresh()
-    if(!$game.Text -or $game.Text -ne $found.Game){throw 'The profile changed. Scan again before installing.'}
+    if(!$game.Text -or $game.Text -ne $found.Game){throw 'This profile changed while Setup was open. Pick your launcher again.'}
     if($TestOnly){Run-Setup Check}else{Run-Setup Install -Quick}
 }
 ActionButton 'Retail' 25 95 170 {Choose-Launcher Retail}
 ActionButton 'Ashita' 205 95 170 {Choose-Launcher Ashita}
 ActionButton 'Windower' 385 95 170 {Choose-Launcher Windower}
 ActionButton 'VanaCore' 565 95 170 {Choose-Launcher VanaCore}
-$null=Widget Label 'Choose a profile. Setup will guide you through any missing DLLs.' 25 144 440 46
+$null=Widget Label 'Click one, then pick your main. Setup tells you if any files are missing.' 25 144 440 46
 $on=New-Object Windows.Forms.ComboBox
 $label=New-Object Windows.Forms.TextBox
-$summary=Widget Label 'Installation details' 25 212 710 42
+$summary=Widget Label 'Install' 25 212 710 42
 $summary.Font=New-Object Drawing.Font('Segoe UI Semibold',15)
-$how=Widget Label 'Install on your main profile. Setup asks before adding any desktop shortcut.' 25 263 710 65
+$how=Widget Label 'Install Clarity on the character you play most.' 25 263 710 65
 $log=Widget TextBox '' 25 336 710 280
 $log.Multiline=$true
 $log.Height=280
@@ -249,15 +249,15 @@ ActionButton 'Options' 612 140 124 {
 }
 ActionButton 'Scan folder' 475 140 128 {
     $browse=New-Object Windows.Forms.FolderBrowserDialog
-    $browse.Description='Choose a games library to scan for additional installations.'
+    $browse.Description='Pick the folder your game is in.'
     $browse.ShowNewFolderButton=$false
     if($browse.ShowDialog() -eq 'OK'){
         $script:extraRoot=$browse.SelectedPath
         $form.ClientSize=New-Object Drawing.Size(760,780)
         Show-Picker $false
-        $summary.Text='Library added'
-        $how.Text="Choose your launcher above."
-        $log.Text='Library added for this session. Click your launcher above.'
+        $summary.Text='Folder added'
+        $how.Text="Now click your launcher above."
+        $log.Text='Folder added. Click your launcher above.'
     }
 }
 $panel=Widget Panel '' 10 196 740 498
@@ -269,13 +269,13 @@ $picker.View='Details'
 $picker.FullRowSelect=$true
 $picker.MultiSelect=$false
 $picker.HideSelection=$false
-[void]$picker.Columns.Add('Server / profile',270)
-[void]$picker.Columns.Add('Installation',330)
+[void]$picker.Columns.Add('Profile',270)
+[void]$picker.Columns.Add('Folder',330)
 [void]$picker.Columns.Add('Game files',90)
-$hint=Widget Label 'Select the profile of your main character. Clarity runs on it. Shared profiles start the same game; after installing, Setup offers a Clarity OFF shortcut for them.' 12 378 710 55
+$hint=Widget Label 'Clarity will be on for the profile you pick. "Shared" means other profiles use the same game. Setup can make a Clarity OFF shortcut for those after it installs.' 12 378 710 55
 foreach($c in $heading,$picker,$hint){$panel.Controls.Add($c)}
 ActionButton 'Install selected' 510 440 214 {
-    if(!$picker.SelectedItems.Count){throw 'Select a server or profile first.'}
+    if(!$picker.SelectedItems.Count){throw 'Pick a profile first.'}
     Use-Client $picker.SelectedItems[0].Tag
 }
 $panel.Controls.Add($form.Controls[$form.Controls.Count-1])

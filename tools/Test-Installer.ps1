@@ -413,7 +413,7 @@ Assert (!(Test-Path "$($wf.Loader)\windower")) 'windower: nothing copied into a 
 Assert ((Hash "$ab\dxgi.dll") -eq (Hash (Join-Path $Package 'payload\dxgi.dll'))) 'windower: a non-Windower install keeps the stock ReShade build'
 $chk = (& $setup -Action Check -Target $wf.Loader) -join "`n"
 Assert ($chk -match '3D drawn at 4096x2304; already set') 'windower: second Check reports nothing left to change'
-Assert ($chk -match 'Install uses the stock ReShade.*Clarity <profile> - Windower' -and $chk -notmatch 'dxgi.dll is ReShade .*not the tested build') 'windower: Check names the stock build and the Windower main shortcut'
+Assert ($chk -match 'Install uses the stock ReShade.*Clarity <profile> - ON' -and $chk -notmatch 'dxgi.dll is ReShade .*not the tested build') 'windower: Check names the stock build and the Windower main shortcut'
 # Upgrading from 1.3.3 on Windower: the stock build already there stays
 $wu = WindowerFixture 'windower upgrade' "  <profile name=`"`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n"
 Copy-Item (Join-Path $Package 'payload\dxgi.dll') "$($wu.Loader)\dxgi.dll"

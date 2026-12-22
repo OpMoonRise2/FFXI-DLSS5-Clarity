@@ -1,16 +1,21 @@
 # Desktop shortcuts, made by Clarity Setup and by Install.cmd.
 function New-GameLink($folder,$root,$file,$profile,$disabled,$label,[switch]$NoReplace,[switch]$WindowerMain){
     $name=[IO.Path]::GetFileNameWithoutExtension($file)
-    if($name -eq 'VanaCore' -and $profile){throw 'VanaCore profiles start from your launcher (for example the CatsEyeXI launcher), which logs in for them. Setup cannot make a shortcut for one.'}
-    $mode=if($disabled){'OFF'}elseif($WindowerMain){'Windower'}else{'ON'}
+    if($name -eq 'VanaCore' -and $profile){throw 'VanaCore profiles have to start from their own launcher (for example the CatsEyeXI launcher), so Setup can't make a shortcut for them.'}
+    $mode=if($disabled){'OFF'}else{'ON'}
     $link=Join-Path $folder (("Clarity $label - $name - $mode" -replace '[\\/:*?"<>|]','_')+'.lnk')
     
     if($NoReplace){$link=Join-Path $folder (("Clarity $label - $mode" -replace '[\\/:*?"<>|]','_')+'.lnk')}
-    if($WindowerMain){$link=Join-Path $folder (("Clarity $label - Windower" -replace '[\\/:*?"<>|]','_')+'.lnk')}
-    $obj=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    $shell=New-Object -ComObject WScript.Shell
+    if($WindowerMain){
+        # Same short name as every other shortcut, unless another launcher's main already has it.
+        $short=Join-Path $folder (("Clarity $label - ON" -replace '[\\/:*?"<>|]','_')+'.lnk')
+        if(!(Test-Path -LiteralPath $short) -or $shell.CreateShortcut($short).WorkingDirectory -eq (Split-Path $file)){$link=$short}
+    }
+    $obj=$shell.CreateShortcut($link)
     if(Test-Path -LiteralPath $link){
-        if($NoReplace){throw "A shortcut already has this name. Choose another name."}
-        if($obj.Description -notlike "Clarity $mode *" -or $obj.WorkingDirectory -ne (Split-Path $file)){throw "Existing shortcut belongs to another setup. Choose a different set name. $link"}
+        if($NoReplace){throw "You already have a shortcut with this name. Pick another name."}
+        if($obj.Description -notlike "Clarity $mode *" -or $obj.WorkingDirectory -ne (Split-Path $file)){throw "You already have a shortcut with this name for a different game. Rename or delete it, then try again: $link"}
         $obj.Arguments=''
     }
     $obj.WorkingDirectory=Split-Path $file
@@ -24,6 +29,14 @@ function New-GameLink($folder,$root,$file,$profile,$disabled,$label,[switch]$NoR
     }
     $obj.Description="Clarity $mode  $profile"
     $obj.Save()
+    if($WindowerMain){
+        # 1.3.6 named this shortcut "- Windower". Take that one away once its replacement exists.
+        $old=Join-Path $folder (("Clarity $label - Windower" -replace '[\\/:*?"<>|]','_')+'.lnk')
+        if(Test-Path -LiteralPath $old){
+            $was=$shell.CreateShortcut($old)
+            if($was.Description -like 'Clarity Windower *' -and $was.TargetPath -eq $obj.TargetPath -and $was.Arguments -eq $obj.Arguments){Remove-Item -LiteralPath $old}
+        }
+    }
     $link
 }
 # Install.cmd on Windower: the same shortcuts Clarity Setup makes. The main needs its own one: started any other way,

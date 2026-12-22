@@ -31,7 +31,7 @@ function Request-RuntimeFiles($Owner,$Spec,[string[]]$Names,$Target,[bool]$Insta
         }else{
             if($Names.Count -ne 2){throw "Expected two DLLs, got $Names"}
             Send-TestDrop $window @("$script:root\wrong.zip")
-            if($window.Controls['Status'].Text -notmatch 'Unexpected file'){throw 'Wrong type accepted'}
+            if($window.Controls['Status'].Text -notmatch 'not one of the files Clarity needs'){throw 'Wrong type accepted'}
             Send-TestDrop $window @($paths[0],"$script:root\nvngx_dlssnr.dll")
             if($window.Tag.Selected.Count -or $window.Controls['Status'].Text -notmatch 'does not match'){throw "Unexpected rejection state: $($window.Controls['Status'].Text)"}
             Send-TestDrop $window @($paths[0])
@@ -68,11 +68,11 @@ try{
     $newer=Get-RuntimeSpec @('NVIDIA GeForce RTX 5080')
     Assert-Import ($older.Hashes[$files[1]].Count -eq 1 -and $newer.Hashes[$files[1]].Count -eq 2) 'RTX-specific allowlists'
     Run-Setup Install -Quick
-    if($summary.Text -ne 'Installation cancelled'){throw "$($summary.Text) $($log.Text)"}
+    if($summary.Text -ne 'Install canceled'){throw "$($summary.Text) $($log.Text)"}
     Assert-Import (@(Get-ChildItem "$root\bootloader" -Force).Count -eq 1) 'cancel made no writes'
     $script:mode='full'
     Run-Setup Install -Quick
-    if($summary.Text -ne 'Clarity installed'){throw $log.Text}
+    if($summary.Text -ne 'Clarity is installed'){throw $log.Text}
     Assert-Import ($script:requests -eq 2) 'invalid batch rejected and separate drops completed'
     foreach($n in $files){
         Assert-Import ((Get-FileHash "$root\bootloader\host64\$n").Hash -eq (Get-FileHash "$NvidiaDir\$n").Hash) "$n verified after copy"
@@ -80,9 +80,9 @@ try{
     $script:mode='single'
     [IO.File]::WriteAllText("$root\bootloader\host64\nvngx_dlssnr.dll",'unrecognized')
     Run-Setup Install -Quick
-    Assert-Import ($script:requests -eq 3 -and $summary.Text -eq 'Clarity installed') 'requested only unrecognized DLL'
+    Assert-Import ($script:requests -eq 3 -and $summary.Text -eq 'Clarity is installed') 'requested only unrecognized DLL'
     Run-Setup Install -Quick
-    Assert-Import ($script:requests -eq 3 -and $summary.Text -eq 'Clarity installed') 'verified installation needs no further drop'
+    Assert-Import ($script:requests -eq 3 -and $summary.Text -eq 'Clarity is installed') 'verified installation needs no further drop'
     Assert-Import (!(Compare-Object $before @(DesktopLinks))) 'desktop unchanged'
 }finally{
     $env:LOCALAPPDATA=$oldData

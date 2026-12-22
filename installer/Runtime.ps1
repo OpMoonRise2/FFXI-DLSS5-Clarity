@@ -7,18 +7,18 @@ function Get-RuntimeSpec([string[]]$Adapters){
     $original='E16BCF15E16E13F527491CDF7845B2FE6521A738D8F7C9C721866A8496E1FC8E'
     $nr=@($modified)
     if($modern -and !$older){$nr+= $original}
-    $guide=if($modern -and !$older){"RTX 50: use NVIDIA's original signed 310.8.0 neural DLL from a compatible game."}
-        elseif($older){'RTX 20 / 30 / 40: use the modified 310.8.0 neural DLL described in the RenoDX guide. The original is for RTX 50 only.'}
-        else{'GPU generation unclear. Only the tested modified 310.8.0 neural DLL is accepted. Check the GPU requirements before continuing.'}
+    $guide=if($modern -and !$older){"For your RTX 50 card, use NVIDIA's own version 310.8.0, from a game that has DLSS 5."}
+        elseif($older){'For your RTX 20, 30 or 40 card, use the modified version 310.8.0 from the RenoDX Discord. NVIDIA''s own version only works on RTX 50.'}
+        else{'Setup can''t tell which graphics card you have. Use the modified version 310.8.0 from the RenoDX Discord, and check that Clarity supports your card first.'}
     [pscustomobject]@{Guide=$guide;Hashes=@{'nvngx_dlss.dll'=@($dlss);'nvngx_dlssnr.dll'=$nr}}
 }
 function Add-RuntimeSelection($State,[string[]]$Paths){
-    if(!$Paths.Count){throw 'Choose the extracted DLL files.'}
+    if(!$Paths.Count){throw 'Pick the DLL files first.'}
     $batch=@{}
     foreach($path in $Paths){
         $name=[IO.Path]::GetFileName($path)
-        if(!$State.Spec.Hashes.ContainsKey($name)){throw "Unexpected file '$name'. Extract the archive first and choose only the two DLL names shown."}
-        if($batch.ContainsKey($name)){throw "Select only one copy of $name."}
+        if(!$State.Spec.Hashes.ContainsKey($name)){throw "'$name' is not one of the files Clarity needs. If it is a ZIP, extract it first, then add only the files listed here."}
+        if($batch.ContainsKey($name)){throw "You added $name twice. Add only one."}
         try{
             $stream=[IO.File]::OpenRead($path)
             try{
@@ -29,13 +29,13 @@ function Add-RuntimeSelection($State,[string[]]$Paths){
         }catch{
             $reason=$_.Exception.GetBaseException()
             $code=$reason.HResult -band 65535
-            if($code -in 225,226){throw "Windows security blocked $name. Check Protection history and leave protection enabled."}
-            if($code -in 32,33){throw "$name is in use. Close any program writing to it and try again."}
-            if($code -in 2,3){throw "$name was not found. Extract it to a local folder and select it again."}
-            if($reason -is [UnauthorizedAccessException]){throw "Access denied reading $name. Choose a readable local copy."}
-            throw "Cannot verify $name (error $code). $($reason.Message)"
+            if($code -in 225,226){throw "Windows Security blocked $name. Look in its Protection history to see why. Leave your protection on."}
+            if($code -in 32,33){throw "Another program is using $name. Close that program and try again."}
+            if($code -in 2,3){throw "Setup can't find $name. Extract it to a folder on this PC and add it again."}
+            if($reason -is [UnauthorizedAccessException]){throw "Windows won't let Setup read $name. Copy it to another folder, like your Desktop, and add that copy."}
+            throw "Setup couldn't read $name (error $code). $($reason.Message)"
         }
-        if($digest -notin $State.Spec.Hashes[$name]){throw "$name does not match a tested build for this GPU. Check the source and version above."}
+        if($digest -notin $State.Spec.Hashes[$name]){throw "This $name is not the version Clarity needs for your graphics card. Check the version listed above."}
         $batch[$name]=$path
     }
     foreach($key in $batch.Keys){$State.Selected[$key]=$batch[$key]}
@@ -46,14 +46,14 @@ function Update-RuntimeSelection($Window,[string[]]$Paths){
     $status.ForeColor=[Drawing.Color]::DarkRed
     try{
         Add-RuntimeSelection $state $Paths
-        $status.Text='File checks passed. Your original files stay where they are.'
+        $status.Text='These files are right. Setup copies them and leaves the originals where they are.'
         $status.ForeColor=[Drawing.Color]::DarkGreen
     }catch{$status.Text=$_.Exception.Message}
     $complete=$true
     foreach($name in $state.Names){
         $ok=$state.Selected.ContainsKey($name)
         $row=$Window.Controls[$name]
-        $row.Text=if($ok){"Verified     $name"}else{"Waiting      $name"}
+        $row.Text=if($ok){"Added         $name"}else{"Still needed  $name"}
         $row.ForeColor=if($ok){[Drawing.Color]::DarkGreen}else{[Drawing.Color]::DarkSlateGray}
         if(!$ok){$complete=$false}
     }
@@ -81,25 +81,25 @@ function New-RuntimeDialog($Spec,[string[]]$Names,$Target,[bool]$Installing){
         $w.Controls.Add($c)
         $c
     }
-    $title=Field Label Title 'Add the required NVIDIA files' 24 16 610 35
+    $title=Field Label Title 'Add your NVIDIA files' 24 16 610 35
     $title.Font=New-Object Drawing.Font('Segoe UI Semibold',15)
     $null=Field Label Target $Target 26 54 610 42
-    $null=Field Label DLSS '1. Find nvngx_dlss.dll (310.9.1, x64) in a DLSS game or DLSS Swapper.' 26 99 610 40
-    $null=Field Label Neural ('2. Find nvngx_dlssnr.dll. '+$Spec.Guide) 26 142 610 65
-    $help=Field LinkLabel Help 'Open the file requirements and source links in your browser' 26 207 606 28
+    $null=Field Label DLSS '1. nvngx_dlss.dll, version 310.9.1 (64-bit). You can get it from a DLSS game or with DLSS Swapper.' 26 99 610 40
+    $null=Field Label Neural ('2. nvngx_dlssnr.dll. '+$Spec.Guide) 26 142 610 65
+    $help=Field LinkLabel Help 'Where to get these files (opens your browser)' 26 207 606 28
     $help.Add_LinkClicked({Start-Process 'https://github.com/OpMoonRise2/FFXI-DLSS5-Clarity#requirements'})
-    $zone=Field Label Drop 'Drop extracted DLLs here, together or one at a time' 26 244 608 64
+    $zone=Field Label Drop 'Drag the files here' 26 244 608 64
     $zone.BackColor=[Drawing.Color]::FromArgb(228,242,249)
     $zone.TextAlign='MiddleCenter'
     $zone.BorderStyle='FixedSingle'
     $y=316
-    foreach($name in $Names){$null=Field Label $name "Waiting      $name" 30 $y 595 24;$y+=25}
-    $null=Field Label Status 'Setup checks SHA-256 locally. It does not download any DLLs.' 26 373 610 60
-    $browse=Field Button Browse 'Browse files...' 26 451 153 40
+    foreach($name in $Names){$null=Field Label $name "Still needed  $name" 30 $y 595 24;$y+=25}
+    $null=Field Label Status 'Setup checks that these are the right files. It does not download anything.' 26 373 610 60
+    $browse=Field Button Browse 'Browse...' 26 451 153 40
     $cancel=Field Button Cancel 'Cancel' 300 451 115 40
     $cancel.DialogResult='Cancel'
     $w.CancelButton=$cancel
-    $caption=if($Installing){'Finish installation'}else{'Use selected files'}
+    $caption=if($Installing){'Install'}else{'Use these files'}
     $finish=Field Button Finish $caption 426 451 208 40
     $finish.DialogResult='OK'
     $finish.BackColor=[Drawing.Color]::WhiteSmoke

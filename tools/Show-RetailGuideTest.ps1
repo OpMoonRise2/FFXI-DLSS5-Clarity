@@ -46,14 +46,14 @@ try{
         $timer.Start()
     }
     Run-Setup Install -Quick
-    if($AutoTest -and $summary.Text -ne 'Clarity installed'){throw "Test failed $script:failure $($log.Text)"}
-    if($summary.Text -eq 'Clarity installed'){
+    if($AutoTest -and $summary.Text -ne 'Clarity is installed'){throw "Test failed $script:failure $($log.Text)"}
+    if($summary.Text -eq 'Clarity is installed'){
         foreach($dll in 'nvngx_dlss.dll','nvngx_dlssnr.dll'){
             if(!(Test-Path -LiteralPath "$polTest\host64\$dll")){throw "Missing $dll in test installation"}
         }
         if($AutoTest){'PASS Retail modal drop and installation';return}
         [void][Windows.Forms.MessageBox]::Show("Both DLLs verified and installed in the temporary Retail profile. Your game was untouched. Close this message to discard the test.",'Clarity | Retail test passed')
-    }elseif($summary.Text -ne 'Installation cancelled'){throw $log.Text}
+    }elseif($summary.Text -ne 'Install canceled'){throw $log.Text}
 }catch{if($AutoTest){throw};[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Clarity | Retail test stopped')}
 finally{
     $form.Dispose()

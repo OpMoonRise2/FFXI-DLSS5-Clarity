@@ -119,16 +119,16 @@ Releases are not code-signed yet: if Windows shows "Windows protected your PC", 
   If yours is somewhere unusual, use **Scan folder** on its folder first.
 - If either DLL is missing or unrecognized, Setup shows which files your GPU needs. See [Requirements](#requirements)
   for sources. Extract the DLLs first, then drag them into Setup together or one at a time. You can also use
-  **Browse files**. Setup checks each SHA-256 locally. Click **Finish installation** to back up existing files
+  **Browse**. Setup checks each SHA-256 locally. Click **Install** to back up existing files
   and copy the verified DLLs into the selected game's `host64` folder. Cancelling leaves the game untouched.
   Setup does not fetch DLLs or search Downloads and other profiles for them.
 - **Several accounts?** Pick the profile of your main character. After installing, if other saved profiles start
   the same game (for example `Alts`), Setup asks once whether to add a **Clarity Alts - OFF** desktop shortcut.
-  Start every extra account with it. On Windower, start your main with **Clarity <profile> - Windower**; with other
+  Start every extra account with it. On Windower, start your main with **Clarity <profile> - ON**; with other
   launchers start it as usual. See [Multiboxing](#multiboxing-clarity-on-the-main-window-only).
 - **Options**: more desktop shortcuts (ON or OFF, named after the profile), importing the two NVIDIA files
   yourself, and **Restore** for any backup it finds.
-- On Windower, Setup makes the **Clarity <profile> - Windower** desktop shortcut for your main: start the main
+- On Windower, Setup makes the **Clarity <profile> - ON** desktop shortcut for your main: start the main
   from it so Windower keeps blocking console text and binds (see [Windower 4](#windower-4)). Other shortcuts
   are only added when you ask.
 
@@ -221,7 +221,7 @@ Restore**, or `Restore.cmd`). There is no Clarity OFF shortcut for VanaCore.
 
 Windower 4 works on private servers and on retail. Close the Windower launcher and the game first.
 
-- **Every install** puts a **Clarity <profile> - Windower** shortcut on your desktop. Always start your main from it.
+- **Every install** puts a **Clarity <profile> - ON** shortcut on your desktop. Always start your main from it.
 - **Private server:** extract the package into the folder holding the loader your Windower profile starts
   (the profile's executable is, for example, `bootloader\xiloader.exe`). When that folder sits inside the
   Windower folder it is found by itself: run `Check.cmd` and `Install.cmd` as usual. Otherwise pass Windower's
@@ -248,7 +248,7 @@ resolution or supersampling in the Windower launcher, run `Install.cmd` again so
 `Restore.cmd` puts those `settings.xml` values back, except any you changed in the launcher since (it says so).
 The original `settings.xml` is also kept in the backup folder as `windower-settings.xml`.
 
-**Keys on Windower:** start your main from the **Clarity <profile> - Windower** desktop shortcut that Clarity Setup
+**Keys on Windower:** start your main from the **Clarity <profile> - ON** desktop shortcut that Clarity Setup
 and `Install.cmd` make (Options > Shortcuts in Clarity Setup makes it again). It asks for administrator rights like Windower does, then starts Windower
 with `RESHADE_DISABLE_INPUT_HOOK=1`, a switch built into the stock ReShade: ReShade leaves the window's keyboard and
 mouse alone. Without it, Windower's console text also landed in the game's chat line and Windower binds leaked to the
@@ -281,7 +281,7 @@ history. Picking other shader hashes only moves the problem.
 1. In Clarity Setup click your launcher, select your **main** profile and click **Install selected**.
 2. Setup asks whether to add a **Clarity Alts - OFF** desktop shortcut (one per other profile on the same game).
    Click **Yes**.
-3. **Windower:** start your main with the **Clarity <profile> - Windower** shortcut Setup put on your desktop, every
+3. **Windower:** start your main with the **Clarity <profile> - ON** shortcut Setup put on your desktop, every
    time. Started from the Windower launcher, console text and key binds reach the game again.
    **Ashita:** start your main as usual.
 4. Start each extra account with **Clarity Alts - OFF**, once per
@@ -308,7 +308,7 @@ Install.cmd -Windower "C:\Windower4" -OffProfile "Alts"
 
 (Several profiles: `-OffProfile "Alts,Mule"`.) The installer then:
 
-- puts **Clarity Main - Windower** and **Clarity Alts - OFF** on your desktop, the same two shortcuts Clarity Setup
+- puts **Clarity Main - ON** and **Clarity Alts - OFF** on your desktop, the same two shortcuts Clarity Setup
   makes. Always start your main with the first and every extra account with the second.
 - also writes `FFXI-Clarity-multibox\Start Alts - Clarity off.cmd`, which does the same as the OFF shortcut.
 - leaves the `Alts` profile out of the Windower changes: its supersampling and bump mapping stay as they are, and
@@ -425,9 +425,12 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
 - **Unreleased** VanaCore on DirectX 8: dgVoodoo now also goes into the `FINAL FANTASY XI` folder, where the game looks
   for it (1.3.6 put it only beside `VanaCore.exe`, where it was never loaded), the depth filter follows the profile's
   background resolution, and a profile is read on its own, as VanaCore does. Windower: `Install.cmd` makes the
-  **Clarity <profile> - Windower** and OFF desktop shortcuts too, and the multibox steps say to start the main from it.
+  **Clarity <profile> - ON** and OFF desktop shortcuts too, and the multibox steps say to start the main from it.
   ReShade's F5 tutorial banner is now off on every install, not just Windower.
   `Clarity Setup.exe` no longer opens a PowerShell window behind it.
+  Shortcuts are now always named ON or OFF: the Windower main's was called **- Windower**, and Setup replaces it.
+  Options > Shortcuts lists your profiles as soon as it opens and shows the name the shortcut will get.
+  Every Clarity Setup screen and message is rewritten in plain words.
 
 - **1.3.6** Replaces the withdrawn 1.3.4 and 1.3.5. Windower uses the stock ReShade again: start your main from
   the **Clarity <profile> - Windower** desktop shortcut, which keeps Windower console text and binds out of the game
