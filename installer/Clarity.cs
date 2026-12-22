@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 class Clarity {
     static string Quote(string s) {
-        if (s.IndexOfAny(new [] {'"', '\r', '\n'}) >= 0) throw new ArgumentException("Invalid profile or path.");
+        if (s.IndexOfAny(new [] {'"', '\r', '\n'}) >= 0) throw new ArgumentException("This profile or folder name has a character Clarity can't use. Rename it and try again.");
         return "\"" + s + "\"";
     }
     [STAThread]
@@ -15,7 +15,7 @@ class Clarity {
             string home = AppDomain.CurrentDomain.BaseDirectory;
             if (a.Length == 0) {
                 string ui = Path.Combine(home,"ClaritySetup.ps1");
-                if (!File.Exists(ui)) throw new IOException("Extract the complete Clarity package first.");
+                if (!File.Exists(ui)) throw new IOException("Some of Setup's files are missing. Extract the whole ZIP to a folder, then run Clarity Setup from there.");
                 var ps = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
     #if LOCAL_TEST
                     "-NoProfile -STA -File " + Quote(ui));
@@ -40,21 +40,21 @@ class Clarity {
                     string error=ps.RedirectStandardError ? p.StandardError.ReadToEnd().Trim() : "";
                     p.WaitForExit();
                     if(error.Length>1500) error=error.Substring(0,1500)+"...";
-                    if(p.ExitCode!=0) throw new Exception("Windows PowerShell stopped before Setup finished (exit code " + p.ExitCode + "). " +
-                        (error.Length>0 ? "Leave Windows security settings enabled.\n\n" + error : "Check the PowerShell error and package signatures. Leave Windows security settings enabled."));
+                    if(p.ExitCode!=0) throw new Exception("Setup could not start (code " + p.ExitCode + "). " +
+                        (error.Length>0 ? "Leave your Windows security settings on. This is what went wrong:\n\n" + error : "Leave your Windows security settings on. The PowerShell window says what went wrong."));
                 }
                 return 0;
             }
             // --off: start a window with Clarity off (multibox alts).
             // --main: start a Windower main with Clarity on and ReShade's keyboard and mouse hooks off, so Windower
             // keeps FFXI's own keyboard hook out and blocks console text and binds (stock ReShade, no modified DLL).
-            if (a.Length!=3 || (a[0]!="--off" && a[0]!="--main") || !File.Exists(a[1])) throw new ArgumentException("Missing launcher. Recreate this shortcut in Clarity Setup.");
+            if (a.Length!=3 || (a[0]!="--off" && a[0]!="--main") || !File.Exists(a[1])) throw new ArgumentException("This shortcut points to a launcher that isn't there anymore. Make a new one in Clarity Setup under Options > Shortcuts.");
             bool main=a[0]=="--main";
             string exe=Path.GetFullPath(a[1]), profile=a[2], off=Path.Combine(home,"off");
             bool wind=Path.GetFileName(exe).Equals("Windower.exe",StringComparison.OrdinalIgnoreCase);
-            if(main && !wind) throw new ArgumentException("This shortcut is for Windower. Start other launchers as usual.");
+            if(main && !wind) throw new ArgumentException("This shortcut only works with Windower. Start your other launchers the way you always do.");
             if(!main && (!File.Exists(Path.Combine(off,"ReShade.ini")) || !File.Exists(Path.Combine(off,"Off.ini"))))
-                throw new IOException("Missing off configuration. Repair Clarity before launching.");
+                throw new IOException("Some Clarity files are missing. Run Clarity Setup and install again.");
             // Windower needs administrator rights. Elevate this launcher first so Windower inherits the settings below.
             if(wind && !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)) {
                 Process.Start(new ProcessStartInfo(Application.ExecutablePath,a[0]+" "+Quote(exe)+" "+Quote(profile)){UseShellExecute=true,Verb="runas"});
@@ -63,7 +63,7 @@ class Clarity {
             // Windower opens its profile list when no -p is given, so the default profile is passed as -p="".
             var start=new ProcessStartInfo(exe,wind?"-p="+Quote(profile):profile.Length==0?"":Quote(profile));
             if(!Path.GetExtension(exe).Equals(".exe",StringComparison.OrdinalIgnoreCase)) {
-                if(profile.Length!=0 || exe.Contains("%") || !(exe.EndsWith(".bat",StringComparison.OrdinalIgnoreCase)||exe.EndsWith(".cmd",StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("Unsupported launcher.");
+                if(profile.Length!=0 || exe.Contains("%") || !(exe.EndsWith(".bat",StringComparison.OrdinalIgnoreCase)||exe.EndsWith(".cmd",StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("Clarity can't start this kind of launcher.");
                 start.FileName=Path.Combine(Environment.SystemDirectory,"cmd.exe");
                 start.Arguments="/d /v:off /s /c \""+Quote(exe)+"\"";
             }
