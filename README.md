@@ -201,7 +201,8 @@ Windower on retail: see [Windower 4](#windower-4); the game-folder copy above is
 
 ## VanaCore (CatsEyeXI)
 
-Not confirmed in game yet. Clarity can only load while VanaCore's renderer is **DirectX 8 (game's)**. On DirectX 12,
+First seen working in game on 2026-12-21 (CatsEyeXI, VanaCore 0.9.81, RTX 4060): effects, the helper window and the
+neural pass, at the character select screen. Play in zones is not confirmed yet. Clarity can only load while VanaCore's renderer is **DirectX 8 (game's)**. On DirectX 12,
 11 and 9 VanaCore draws the game itself and Clarity cannot work there: use VanaCore's built-in DLSS instead
 (`/vana`, DLSS panel). While you are on DirectX 8, VanaCore's own DirectX 12 effects are off.
 
