@@ -1,6 +1,6 @@
 # Changes
 
-- **Unreleased**
+- **1.3.7**
   - **VanaCore on DirectX 8 works.** 1.3.6 put a file in the wrong folder, so the game never loaded Clarity.
   - **Clarity Setup is easier to read.** Every screen and message is rewritten, and no PowerShell window opens behind it.
   - **Shortcuts are always named ON or OFF.** On Windower, the main's shortcut used to end in "- Windower". Setup replaces
