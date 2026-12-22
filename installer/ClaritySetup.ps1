@@ -35,7 +35,7 @@ function Add-OffShortcuts($root,$main){
     $others=@(Get-OtherProfiles $main)
     if(!$others.Count){return 'If you play more than one account on this profile, go to Options > Shortcuts and make a Clarity OFF shortcut for the others.'}
     if(![IO.File]::Exists("$root\FFXI-Clarity-multibox\ClarityOff.exe")){return 'To make Clarity OFF shortcuts for your other accounts, go to Options > Shortcuts.'}
-    if(Test-OffBlocked $root){return 'Your ReShade.ini sets [INSTALL] BasePath, so OFF shortcuts can't turn Clarity off. Delete that line, then go to Options > Shortcuts.'}
+    if(Test-OffBlocked $root){return 'Your ReShade.ini sets [INSTALL] BasePath, so OFF shortcuts can''t turn Clarity off. Delete that line, then go to Options > Shortcuts.'}
     $todo=@($others|Where-Object {![IO.File]::Exists((Join-Path $script:desktopFolder ((('Clarity '+(Get-ProfileTitle $_)+' - OFF') -replace '[\\/:*?"<>|]','_')+'.lnk')))})
     $names=@($others|ForEach-Object {'Clarity '+(Get-ProfileTitle $_)+' - OFF'})
     if(!$todo.Count){return "Start your other accounts from the desktop with $($names -join ', ')."}
