@@ -38,6 +38,18 @@ jobs:
         shell: powershell
         run: |
           & .\tools\Test-VanaCoreDetection.ps1
+      - name: Clarity Setup.exe opens without a console window
+        shell: powershell
+        run: |
+          $out = "$env:RUNNER_TEMP\unsigned"
+          Copy-Item (Get-ChildItem dist -Directory)[0].FullName $out -Recurse
+          & .\tools\Build-Setup.ps1 -OutputFolder $out -Unsigned
+          & .\tools\Test-SetupWindow.ps1 -Package $out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clarity-setup-unsigned
+          path: ${{ runner.temp }}/unsigned/Clarity Setup.exe
+          retention-days: 1
       - name: Installer tests (Windows PowerShell 5.1)
         shell: powershell
         run: |

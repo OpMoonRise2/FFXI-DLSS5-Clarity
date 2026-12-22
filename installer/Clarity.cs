@@ -26,13 +26,22 @@ class Clarity {
                     "-NoProfile -STA -ExecutionPolicy AllSigned -File " + Quote(ui));
 #endif
                 ps.UseShellExecute=false;
+#if LOCAL_TEST || UNSIGNED_RELEASE
+                // Nothing can prompt in the console here, so keep it hidden and show its error text in our own message.
+                ps.CreateNoWindow=true;
+                ps.RedirectStandardError=true;
+#else
                 ps.CreateNoWindow=false; // Let Windows show publisher trust prompts.
+#endif
                 // Started from PowerShell 7, the inherited PSModulePath makes Windows PowerShell load the 7.x
                 // Utility module, which fails, and Get-FileHash disappears. Let 5.1 build its own path.
                 ps.EnvironmentVariables.Remove("PSModulePath");
                 using(var p=Process.Start(ps)) {
+                    string error=ps.RedirectStandardError ? p.StandardError.ReadToEnd().Trim() : "";
                     p.WaitForExit();
-                    if(p.ExitCode!=0) throw new Exception("Windows PowerShell stopped before Setup finished (exit code " + p.ExitCode + "). Check the PowerShell error and package signatures. Leave Windows security settings enabled.");
+                    if(error.Length>1500) error=error.Substring(0,1500)+"...";
+                    if(p.ExitCode!=0) throw new Exception("Windows PowerShell stopped before Setup finished (exit code " + p.ExitCode + "). " +
+                        (error.Length>0 ? "Leave Windows security settings enabled.\n\n" + error : "Check the PowerShell error and package signatures. Leave Windows security settings enabled."));
                 }
                 return 0;
             }

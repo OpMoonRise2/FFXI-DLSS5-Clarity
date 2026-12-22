@@ -427,6 +427,7 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
   background resolution, and a profile is read on its own, as VanaCore does. Windower: `Install.cmd` makes the
   **Clarity <profile> - Windower** and OFF desktop shortcuts too, and the multibox steps say to start the main from it.
   ReShade's F5 tutorial banner is now off on every install, not just Windower.
+  `Clarity Setup.exe` no longer opens a PowerShell window behind it.
 
 - **1.3.6** Replaces the withdrawn 1.3.4 and 1.3.5. Windower uses the stock ReShade again: start your main from
   the **Clarity <profile> - Windower** desktop shortcut, which keeps Windower console text and binds out of the game
