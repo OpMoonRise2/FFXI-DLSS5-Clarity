@@ -35,13 +35,14 @@ function Update-OptionsTab($tabs){
             $list.Tag=@(Get-SetupBackups $entries|Sort-Object Date -Descending)
             foreach($item in $list.Tag){[void]$list.Items.Add($item.Title)}
             $page.Controls['Undo'].Enabled=($list.Items.Count -gt 0)
-            $page.Controls['Location'].Text=if($list.Items.Count){'Pick a backup to see its game folder.'}else{'No backups found. If your game is in an unusual place, close Options, click Scan folder and pick that folder.'}
+            $page.Controls['Location'].Text=if($list.Items.Count){'Pick a backup to see its game folder.'}else{'No backups found. If your game is in an unusual place, close Options, click Game not found? and pick that folder.'}
         }else{
             $list=$page.Controls['Profiles']
             $list.Items.Clear()
-            $list.Tag=@($entries|Where-Object {[IO.File]::Exists((Join-Path (Split-Path $_.Game) 'FFXI-Clarity-multibox\ClarityOff.exe'))}|Sort-Object Path,Profile -Unique)
+            $installed=@($entries|Where-Object {[IO.File]::Exists((Join-Path (Split-Path $_.Game) 'FFXI-Clarity-multibox\ClarityOff.exe'))}|Sort-Object Path,Profile -Unique)
+            $list.Tag=@($installed|Where-Object {!(Test-LauncherOnly $_.Path $_.Profile)})
             foreach($item in $list.Tag){[void]$list.Items.Add("$($item.Kind)   /   $($item.Name)")}
-            if($list.Items.Count){$list.Enabled=$true;$list.SelectedIndex=0}else{[void]$list.Items.Add('Install Clarity first.');$list.SelectedIndex=0;$list.Enabled=$false}
+            if($list.Items.Count){$list.Enabled=$true;$list.SelectedIndex=0}else{[void]$list.Items.Add($(if($installed.Count){'Start VanaCore from its own launcher. It can''t have a shortcut here.'}else{'Install Clarity first.'}));$list.SelectedIndex=0;$list.Enabled=$false}
         }
     }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Clarity')}finally{$tabs.UseWaitCursor=$false}
 }

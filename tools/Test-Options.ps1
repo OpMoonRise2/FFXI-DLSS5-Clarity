@@ -25,6 +25,13 @@ try{
     $form.Opacity=0
     $form.ShowInTaskbar=$false
     $form.Show()
+    # One CatsEyeXI VanaCore profile and one Windower profile, both installed.
+    $null=New-Item -ItemType Directory -Path "$dir\game\FFXI-Clarity-multibox"
+    Set-Content "$dir\game\FFXI-Clarity-multibox\ClarityOff.exe" 'x'
+    $script:fixture=@(
+        [pscustomobject]@{Kind='VanaCore';Path="$dir\game\VanaCore.exe";Profile='vanacore.533a084b8750.ini';Game="$dir\game\VanaCore.exe";Name='catseyexi-client / 533a084b8750'}
+        [pscustomobject]@{Kind='Windower';Path="$dir\game\Windower.exe";Profile='Probe';Game="$dir\game\pol.exe";Name='windower4 / Probe'}
+    )
     $timer=New-Object Windows.Forms.Timer
     $timer.Interval=100
     $timer.Add_Tick({
@@ -47,6 +54,16 @@ try{
         $script:names=@($tabs.SelectedTab.Controls['Profiles'].Items)
         $script:alias=$tabs.SelectedTab.Controls['Alias'].Text
         $script:aliasOk=(!$tabs.SelectedTab.Controls['Profiles'].Enabled) -or ($alias -eq (Get-ProfileTitle $tabs.SelectedTab.Controls['Profiles'].Tag[0].Profile))
+        $realCatalog=${function:Get-ClientCatalog}
+        ${function:script:Get-ClientCatalog}={$script:fixture}
+        $tabs.SelectedIndex=1
+        $tabs.SelectedIndex=0
+        $script:shown=@($tabs.SelectedTab.Controls['Profiles'].Items)
+        $script:fixture=@($script:fixture[0])
+        $tabs.SelectedIndex=1
+        $tabs.SelectedIndex=0
+        $script:onlyVana=@($tabs.SelectedTab.Controls['Profiles'].Items)+$tabs.SelectedTab.Controls['Profiles'].Enabled
+        ${function:script:Get-ClientCatalog}=$realCatalog
         $tabs.SelectedIndex=2
         $list=$tabs.SelectedTab.Controls['Backups']
         $script:count=$list.Items.Count
@@ -68,6 +85,9 @@ try{
     "PASS shortcut name prefilled from the profile ($alias)"
     if($names -match 'example.*|\.ini$'){throw 'Profile list exposes templates or extensions'}
     "PASS $($names.Count) named profile choices"
+    if($shown.Count -ne 1 -or $shown[0] -notlike 'Windower*Probe'){throw "Shortcuts list shows a VanaCore profile: $($shown -join ' | ')"}
+    if($onlyVana[0] -notlike 'Start VanaCore*' -or $onlyVana[-1]){throw "VanaCore-only list: $($onlyVana -join ' | ')"}
+    'PASS VanaCore profiles stay off the Shortcuts list'
     if($count -and !(Test-Path -LiteralPath $location)){throw 'Backup location failed'}
     "PASS $count backups discovered without restoring"
     foreach($name in 'Healer','Tank','Support','Crafter','Merchant'){

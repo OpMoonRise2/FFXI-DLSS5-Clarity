@@ -34,9 +34,9 @@ try {
     Require ((Get-VanaCoreRenderer "$v\VanaCore.exe" 'vanacore.none.ini') -eq 'd3d8') 'A profile without renderer is on VanaCore default d3d8: vanacore.ini is not read with --ini'
     Remove-Item "$v\vanacore.ini"
     Require ((Get-VanaCoreRenderer "$v\VanaCore.exe" 'vanacore.none.ini') -eq 'd3d8') 'No renderer anywhere means VanaCore default d3d8'
-    # Scan folder on the client root or on the Vanacore folder itself finds the same profiles.
-    Require (@(Get-ClientCatalog -Roots @($c)|Where-Object Kind -eq 'VanaCore').Count -eq 3) 'Scan folder on catseyexi-client'
-    Require (@(Get-ClientCatalog -Roots @($v)|Where-Object Kind -eq 'VanaCore').Count -eq 3) 'Scan folder on Vanacore'
+    # Game not found? on the client root or on the Vanacore folder itself finds the same profiles.
+    Require (@(Get-ClientCatalog -Roots @($c)|Where-Object Kind -eq 'VanaCore').Count -eq 3) 'Game not found? on catseyexi-client'
+    Require (@(Get-ClientCatalog -Roots @($v)|Where-Object Kind -eq 'VanaCore').Count -eq 3) 'Game not found? on Vanacore'
 }finally{
     if((Test-Path -LiteralPath $base) -and (Split-Path $base -Leaf) -match '^ClarityVanaCore-[0-9a-f-]{36}$'){Remove-Item -LiteralPath $base -Recurse -Force}
 }

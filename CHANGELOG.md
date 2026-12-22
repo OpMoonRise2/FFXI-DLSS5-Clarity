@@ -6,6 +6,8 @@
   - **Shortcuts are always named ON or OFF.** On Windower, the main's shortcut used to end in "- Windower". Setup replaces
     the old one.
   - **Options > Shortcuts** shows your profiles right away. Before, the list was empty until you changed tabs.
+    CatsEyeXI's VanaCore profiles aren't in it anymore, because they can only start from their own launcher.
+  - The **Scan folder** button is now called **Game not found?** It does the same thing.
   - `Install.cmd` on Windower now makes the ON and OFF desktop shortcuts too.
   - ReShade's "press F5 to start the tutorial" banner no longer shows up after a new install.
   - The README is rewritten. The technical parts are now in [TECHNICAL.md](TECHNICAL.md).

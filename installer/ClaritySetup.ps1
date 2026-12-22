@@ -197,7 +197,7 @@ function Choose-Launcher($kind){
     $script:catalog=@(Get-ClientCatalog)
     if($script:extraRoot){$script:catalog+=@(Get-ClientCatalog -Roots @($script:extraRoot))}
     $items=@(Find-Client $kind | Sort-Object Path,Profile -Unique)
-    if(!$items.Count){throw "Setup did not find a $kind profile that starts the game. If your game is in an unusual place, click Scan folder and pick that folder. If you have no profile yet, make one in your launcher first."}
+    if(!$items.Count){throw "Setup did not find a $kind profile that starts the game. If your game is in an unusual place, click Game not found? and pick that folder. If you have no profile yet, make one in your launcher first."}
     if($items.Count -eq 1){Use-Client $items[0];return}
     $picker.Items.Clear()
     foreach($entry in $items){
@@ -247,7 +247,7 @@ ActionButton 'Options' 612 140 124 {
     $options=Get-OptionsForm
     try{[void]$options.ShowDialog($form)}finally{$options.Dispose()}
 }
-ActionButton 'Scan folder' 475 140 128 {
+ActionButton 'Game not found?' 475 140 128 {
     $browse=New-Object Windows.Forms.FolderBrowserDialog
     $browse.Description='Pick the folder your game is in.'
     $browse.ShowNewFolderButton=$false

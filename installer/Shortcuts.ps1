@@ -1,7 +1,9 @@
 # Desktop shortcuts, made by Clarity Setup and by Install.cmd.
+# A VanaCore profile only runs from the launcher that made it, so it can't have a shortcut. A start script can.
+function Test-LauncherOnly($file,$profile){[IO.Path]::GetFileNameWithoutExtension($file) -eq 'VanaCore' -and [bool]$profile}
 function New-GameLink($folder,$root,$file,$profile,$disabled,$label,[switch]$NoReplace,[switch]$WindowerMain){
     $name=[IO.Path]::GetFileNameWithoutExtension($file)
-    if($name -eq 'VanaCore' -and $profile){throw 'VanaCore profiles have to start from their own launcher (for example the CatsEyeXI launcher), so Setup can''t make a shortcut for them.'}
+    if(Test-LauncherOnly $file $profile){throw 'VanaCore profiles have to start from their own launcher (for example the CatsEyeXI launcher), so Setup can''t make a shortcut for them.'}
     $mode=if($disabled){'OFF'}else{'ON'}
     $link=Join-Path $folder (("Clarity $label - $name - $mode" -replace '[\\/:*?"<>|]','_')+'.lnk')
     
