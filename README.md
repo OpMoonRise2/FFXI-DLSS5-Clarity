@@ -150,11 +150,13 @@ Windower and Ashita.
 
 1. Give your main its own profile in your launcher. Your other accounts can share one profile. You can name them
    anything. These steps use `Main` and `Alts`.
+   **If a profile has a saved login, it only works for that one account.** This is common on private servers. In that case,
+   make one profile for each account.
 2. In Clarity Setup, install on `Main`.
 3. Setup asks if you play more than one account. Click **Yes**. It puts **Clarity Alts - OFF** on your desktop.
 4. Start your main. On Windower, use **Clarity Main - ON**. On Ashita, start it the way you always do.
-5. Start each other account with **Clarity Alts - OFF**. Use the same shortcut once for each account. If Windows asks
-   for permission, click **Yes**.
+5. Start each other account with **Clarity Alts - OFF**. Use the same shortcut once for each account. If you made a
+   profile for each account, each one has its own OFF shortcut. If Windows asks for permission, click **Yes**.
 
 **It worked if** only one "DLSS 5 Feed host" window is open.
 
