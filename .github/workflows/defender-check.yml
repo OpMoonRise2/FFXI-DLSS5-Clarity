@@ -1,0 +1,44 @@
+# Scans the published ZIPs with Microsoft Defender on a clean Windows machine, with current definitions and
+# Microsoft's cloud check on. Runs nothing from the ZIPs.
+name: Defender check
+on:
+  workflow_dispatch:
+  push:
+    branches: ['check/defender-**']
+    paths: ['.github/workflows/defender-check.yml']
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: windows-latest
+    steps:
+      - name: Definitions and cloud check
+        shell: powershell
+        run: |
+          Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent NeverSend -ErrorAction Continue
+          Remove-MpPreference -ExclusionPath (Get-MpPreference).ExclusionPath -ErrorAction Continue
+          Update-MpSignature -ErrorAction Continue
+          Get-MpComputerStatus | Format-List AM*Version,Antivirus*,RealTimeProtectionEnabled
+          Get-MpPreference | Format-List MAPSReporting,CloudBlockLevel,ExclusionPath,DisableRealtimeMonitoring
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -ValidateMapsConnection
+          exit 0
+      - name: Scan
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          foreach ($v in '1.3.3','1.3.7','1.3.8') {
+            gh release download "v$v" --repo $env:GITHUB_REPOSITORY --pattern '*.zip' --dir "z\$v"
+            $zip = (Get-ChildItem "z\$v\*.zip")[0].FullName
+            Expand-Archive $zip "x\$v"
+            $files = @($zip) + @(Get-ChildItem "x\$v" -Recurse -Include *.dll,*.exe,*.addon32 | ForEach-Object FullName)
+            foreach ($f in $files) {
+              "--- $v  $(Split-Path $f -Leaf)  $((Get-FileHash $f).Hash)"
+              & $mp -Scan -ScanType 3 -File $f -DisableRemediation
+              "exit $LASTEXITCODE"
+            }
+          }
+          Get-MpThreatDetection | Format-List ThreatID,InitialDetectionTime,Resources
+          Get-MpThreat | Format-List ThreatName,Resources
+          exit 0
