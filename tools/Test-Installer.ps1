@@ -626,7 +626,7 @@ Assert ((Hash "$($vb.Game)\d3d8.dll") -eq $pd3d8) 'vanacore: bootloader profile 
 $rr = Fixture 'restore after play'; [IO.File]::WriteAllText("$rr\ReShade.ini", "[GENERAL]`r`nPresetPath=.\Mine.ini`r`n")
 & $setup -Action Install -Target $rr | Out-Null
 $bk = (Get-ChildItem $rr -Directory -Filter 'FFXI-Clarity-backup-*').FullName
-Add-Content "$rr\ReShade.ini" "`r`n[OVERLAY]`r`nShowClock=1"; Add-Content "$rr\host64\ReShade.ini" "`r`n; rewritten by ReShade"; Add-Content "$rr\host64\OptiScaler.ini" "`r`n; rewritten"
+Add-Content "$rr\ReShade.ini" "`r`n[OVERLAY]`r`nShowClock=1"; Add-Content "$rr\host64\ReShade.ini" "`r`n; rewritten by ReShade"; Add-Content "$rr\host64\OptiScaler.ini" "`r`n; rewritten"; Add-Content "$rr\FFXI-Clarity-multibox\off\ReShade.ini" "`r`n; rewritten by an alt window"
 & $setup -Action Restore -Target $rr -Backup $bk | Out-Null
 Assert ((Get-Content -Raw "$rr\ReShade.ini") -eq "[GENERAL]`r`nPresetPath=.\Mine.ini`r`n" -and !(Test-Path "$rr\host64\winmm.dll") -and !(Test-Path "$rr\dxgi.dll")) 'restore after play: goes through, your original ReShade.ini is back'
 Assert (@(Get-ChildItem $rr -Recurse -Filter ReShade.ini | Where-Object { $_.FullName -match 'changed-settings' -and (Get-Content -Raw $_.FullName) -match 'ShowClock=1' }).Count -eq 1) 'restore after play: the changed ReShade.ini is kept under changed-settings'

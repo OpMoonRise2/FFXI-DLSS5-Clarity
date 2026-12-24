@@ -67,8 +67,8 @@ if($Action -eq 'Restore'){
     if($receipt.Target -ne $root){throw 'Backup belongs to another folder.'}
     # ReShade, OptiScaler and the feeder rewrite their own settings files when the game or Test.cmd runs, so a changed
     # one is expected: Restore keeps that copy under FFXI-Clarity-removed-*\changed-settings\ and carries on.
-    $ownSettings='^(ReShade\.ini|host64\\ReShade\.ini|host64\\OptiScaler\.ini|dlss5-feed\.cfg|FFXI-Clarity\.ini|ReshadeEffectShaderToggler\.ini)$'
-    foreach($e in $receipt.Files){$p=SafePath $root $e.Path;if((!(Test-Path -LiteralPath $p) -or (Hash $p) -ne $e.After) -and $e.Path -notmatch $ownSettings){throw "Changed since installation; restore stopped without writes: $($e.Path)"};if($e.Before -and (Hash (SafePath $Backup $e.Path)) -ne $e.Before){throw 'Backup hash mismatch.'}}
+    $ownSettings='^(ReShade\.ini|host64\\ReShade\.ini|host64\\OptiScaler\.ini|dlss5-feed\.cfg|FFXI-Clarity\.ini|ReshadeEffectShaderToggler\.ini|FFXI-Clarity-multibox\\off\\ReShade\.ini|FFXI-Clarity-multibox\\off\\Off\.ini)$'
+    foreach($e in $receipt.Files){$p=SafePath $root $e.Path;if(Test-Path -LiteralPath $p -PathType Container){throw "A folder is in the place of a file; restore stopped without writes: $($e.Path)"};if((!(Test-Path -LiteralPath $p) -or (Hash $p) -ne $e.After) -and $e.Path -notmatch $ownSettings){throw "Changed since installation; restore stopped without writes: $($e.Path)"};if($e.Before -and (Hash (SafePath $Backup $e.Path)) -ne $e.Before){throw 'Backup hash mismatch.'}}
     # Retail game-folder files: plain names only, checked like the rest before anything is written.
     $gameFiles=@();if($receipt.Game){$gameFiles=@($receipt.Game.Files)}
     foreach($e in $gameFiles){if($e.Path -match '[\\/:]'){throw 'Unexpected game-folder path in receipt.'};$p=Join-Path $receipt.Game.Dir $e.Path;if(!(Test-Path -LiteralPath $p) -or (Hash $p) -ne $e.After){throw "Changed since installation; restore stopped without writes: $p"};if($e.Before -and (Hash (SafePath $Backup "game\$($e.Path)")) -ne $e.Before){throw 'Backup hash mismatch.'}}
