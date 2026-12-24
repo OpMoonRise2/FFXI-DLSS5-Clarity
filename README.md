@@ -91,24 +91,49 @@ dgVoodoo's licence only allows shipping it with a mod for a particular game. For
 
 ## Install
 
-1. Close FFXI. Download the release zip and extract the `FFXI-DLSS5-Clarity-<version>` folder
-   **directly inside** your client's `bootloader` folder, e.g. `Ashita\bootloader\FFXI-DLSS5-Clarity-1.3.9\`.
-   On Windower 4 that is the folder your Windower profile starts the game from: the folder holding its loader
-   on a private server, or the PlayOnline folder holding `pol.exe` on retail (see [Windower 4](#windower-4)).
-   On retail started from PlayOnline or Steam, it is the PlayOnline folder holding `pol.exe` (see
-   [Retail](#retail-playonline--steam)).
+1. Close the game. Download the release zip and extract it (right-click, Extract All). Anywhere will do.
+2. Double-click **`Clarity Setup.cmd`** in the extracted folder.
+3. Click how you start the game: **Retail**, **Ashita**, **Windower**, **HorizonXI** or **VanaCore**. Phoenix and most
+   private servers start with Ashita; CatsEyeXI starts with VanaCore. Clarity finds the game on your PC. If you have
+   it more than once it shows a list to pick from, and if it finds nothing it asks for the folder.
+4. With several Ashita or Windower accounts it asks **"Do you play more than one account at the same time?"**
+   - **No:** Clarity is installed.
+   - **Yes:** choose your main account, tick your alts (they run without Clarity) and press **Install**.
+5. Clarity installs, then tests your graphics card. "All done" means you can play.
+
+Every file it replaces is backed up first; **Undo (Restore)** in the same window puts everything back.
+
+**The two NVIDIA files.** Clarity needs `nvngx_dlss.dll` and `nvngx_dlssnr.dll` and is not allowed to include them
+(see [Requirements](#requirements) for where to get them and which build your card needs). If they are missing,
+nothing is installed: the window names the missing file and says where to get it. A copy in your Downloads, Desktop
+or Documents folder is found and offered. Otherwise press **Add NVIDIA files** and pick them wherever they are; you
+do not have to copy anything by hand. The wrong `nvngx_dlssnr.dll` for your card is refused the same way, before
+anything is changed.
+
+**Start files.** Windower accounts, and alts that run without Clarity, are started with the `Start <account> ...cmd`
+files Clarity writes into the game folder's `FFXI-Clarity-multibox` folder. After installing, the window lists them and
+asks whether you want them on your desktop as icons. Nothing is put on the desktop unless you say yes, and Undo takes
+the icons away again. Everything else starts the way it always did.
+
+A second window, "DLSS 5 Feed host", opens beside the game: that is Clarity working. See [Shortcuts](#shortcuts)
+for the settings menus.
+
+<details><summary>Without the window (command line)</summary>
+
+1. Extract the `FFXI-DLSS5-Clarity-<version>` folder **directly inside** your client's `bootloader` folder, e.g.
+   `Ashita\bootloader\FFXI-DLSS5-Clarity-1.3.9\` (Windower: the folder your profile starts the game from; retail: the
+   PlayOnline folder holding `pol.exe`).
 2. Put the two NVIDIA DLLs in its `Dependencies\` folder. You can skip this if your `bootloader\host64\` already
    has them; a file you put in `Dependencies\` replaces a different one in `host64\` (backed up).
 3. Run `Check.cmd`, then `Install.cmd`. Every file it replaces is backed up; `Restore.cmd` undoes it.
-   **Prefer clicking?** Double-click `Clarity Setup.cmd` instead: a window asks how you start the game
-   (Retail, Ashita, Windower or VanaCore), finds the game folder and runs the same Check, Install, graphics card
-   test and Restore, showing every line they print. It is a plain script (`ClaritySetup.ps1`), not a program:
-   it installs nothing by itself, makes no desktop shortcuts and downloads nothing. A minimised console sits
-   in the taskbar while the window is open.
 4. Run `Test.cmd` once; expect `300/300 evaluates succeeded`. (Double-clicking `host64\dlss5-feed-host64.exe`
    only shows "nothing to run here": the helper is started by the game.)
-5. Launch FFXI. A second window, "DLSS 5 Feed host", opens beside the game. See [Shortcuts](#shortcuts) for
-   how to open each settings menu.
+5. Launch FFXI.
+
+`Clarity Setup.cmd` is a plain script (`ClaritySetup.ps1`) that runs these same steps: it is not a program, and it
+downloads nothing.
+
+</details>
 
 Something not working? Run `CollectLogs.cmd` and see [Reporting a problem](#reporting-a-problem).
 
@@ -278,11 +303,22 @@ Install.cmd -Windower "C:\Windower4" -OffProfile "Alts"
 The launcher it writes runs `Windower.exe -p="Alts"`, which starts that profile without showing the launcher.
 Per-character settings in your own init script keep working: this only decides what ReShade loads.
 
-**Other launchers (Ashita, xiloader, PlayOnline).** Put `Run-ClarityOff.cmd` in front of the command that
-starts the window, for example in a shortcut:
+**Ashita.** Give each account its own boot profile (`config\boot\main.ini`, `alt.ini`, ...). In `Clarity Setup.cmd`
+click Ashita, answer Yes, and tick the alts. From the command line it is:
 
 ```
-"C:\Ashita\bootloader\FFXI-Clarity-multibox\Run-ClarityOff.cmd" "C:\Ashita\Ashita-cli.exe" alt.ini
+Install.cmd -Ashita "C:\Ashita" -OffProfile "alt,mule"
+```
+
+Either way the installer writes `FFXI-Clarity-multibox\Start alt - Clarity off.cmd` for each alt. Start the alt with
+it; start your main the way you always do. The start file asks for administrator rights first, because Ashita does,
+and Windows drops the off setting at Ashita's own administrator prompt otherwise.
+
+**Other launchers (xiloader, PlayOnline).** Put `Run-ClarityOff.cmd` in front of the command that starts the window,
+for example in a shortcut:
+
+```
+"C:\Games\bootloader\FFXI-Clarity-multibox\Run-ClarityOff.cmd" "C:\Games\bootloader\xiloader.exe" --server example
 ```
 
 How it works: ReShade (`dxgi.dll`) reads the `RESHADE_BASE_PATH_OVERRIDE` environment variable when the game
@@ -333,6 +369,8 @@ It works inside the bootloader folder it is pointed at (by default, the bootload
   consumer (RenoDX, Deep Fried Chicken) is in `host64\`, the NVIDIA DLLs are missing, the folder is a launcher's
   own install folder rather than the game's bootloader (for example `HorizonXI_Launcher`), or a package file fails
   its hash check. Each `NEEDED:` line in `Check.cmd` names the file and what to do.
+- **Ashita with `-OffProfile` only:** a `Start <profile> - Clarity off.cmd` in `FFXI-Clarity-multibox\` for each named
+  boot profile. Ashita's own files are not changed.
 - **Windower 4 only:** the profile values in [Windower 4](#windower-4), in Windower's `settings.xml`. Profiles
   named in `-OffProfile` are left alone and get a `Start <profile> - Clarity off.cmd` in `FFXI-Clarity-multibox\`
   (see [Multiboxing](#multiboxing-clarity-on-the-main-window-only)). Every other profile gets a
@@ -379,12 +417,17 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
 ## Changes
 
 - **1.3.9** Replaces 1.3.4 to 1.3.8. Built on the 1.3.3 installer scripts: no Clarity Setup `.exe`, no launcher
-  program, no desktop shortcuts. Install is `Check.cmd`, `Install.cmd`, `Test.cmd` again, or the clickable window
-  `Clarity Setup.cmd` (a plain script that runs the same three steps; see [Install](#install)).
+  program, and no desktop shortcut unless you ask for one. Install is the clickable window `Clarity Setup.cmd` (a plain
+  script), or `Check.cmd`, `Install.cmd`, `Test.cmd` as before; see [Install](#install).
   - **VanaCore on DirectX 8** (see [VanaCore](#vanacore-directx-8)).
   - **Windower keys:** `Start <profile> - Clarity on.cmd` keeps Windower console text and binds out of the game with
     the stock ReShade (see [Windower 4](#windower-4)). The modified Windower ReShade of 1.3.4 and 1.3.5 is gone;
     Install replaces it with the stock build.
+  - **Clarity Setup window:** click how you start the game and it finds the game on your PC, asks about multiboxing,
+    helps with the two NVIDIA files (finds them, or you pick them with **Add NVIDIA files**), installs and tests the
+    graphics card in one go (see [Install](#install)). HorizonXI has its own button.
+  - **Multiboxing on Ashita:** tick the alts in the window (or `-Ashita <folder> -OffProfile "alt"`); each gets a
+    `Start <profile> - Clarity off.cmd`.
   - **Multiboxing:** Clarity on the main, off on the alts (`-OffProfile`, `Run-ClarityOff.cmd`); the alt start script
     now asks for administrator rights first, because Windows drops the off setting at Windower's administrator prompt.
   - **`host64\winmm.dll` is the 1.3.8 build** (OptiScaler fork commit `afefee69`): scratch textures are freed when a

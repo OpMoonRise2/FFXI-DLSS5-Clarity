@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile, [string]$VanaCoreIni)
+param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile, [string]$VanaCoreIni, [string]$Ashita)
 $ErrorActionPreference='Stop'
 $targetGiven = ![string]::IsNullOrWhiteSpace($Target)
 if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent($PSScriptRoot).FullName }
@@ -397,6 +397,23 @@ $cmdBadPath='[&^!%"\x00-\x1F]'
 function LauncherFile([string]$n){($n -replace '[\\/:*?"<>|&^!%(),;=''`\x00-\x1F]','_').Trim()}
 function OffLauncherName([string]$n){"Start $(LauncherFile $n) - Clarity off.cmd"}
 function OnLauncherName([string]$n){"Start $(if($n){LauncherFile $n}else{'default profile'}) - Clarity on.cmd"}
+# Ashita: with -Ashita <folder holding Ashita-cli.exe>, -OffProfile names boot profiles (config\boot\<name>.ini) instead.
+# Ashita-cli.exe asks for administrator rights like Windower does, so those accounts get the same kind of start script.
+$ashitaOff=@();$ashitaDir=$null
+if($Ashita){
+    $Ashita=CleanPath $Ashita;$ashitaNames=@($offNames | ForEach-Object {$_ -replace '(?i)\.ini$',''});$offNames=@()
+    if(!(Test-Path -LiteralPath (Join-Path $Ashita 'Ashita-cli.exe'))){$problems.Add("No Ashita-cli.exe in $Ashita. Pass the Ashita folder itself with -Ashita.")}
+    else{
+        $ashitaDir=(Resolve-Path -LiteralPath $Ashita).Path.TrimEnd('\')
+        foreach($n in $ashitaNames){
+            if($n -match $cmdBadName){$problems.Add("-OffProfile `"$n`": a profile name with a double quote, % ^ ! & | < > or a backslash at the end cannot be started from a .cmd file. Rename $n.ini in Ashita's config\boot folder, then run Check.cmd again.")}
+            elseif("$root|$ashitaDir" -match $cmdBadPath){$problems.Add("-OffProfile: the game folder or the Ashita folder has a character in its path that a .cmd file cannot carry (& ^ ! % or a double quote). Move or rename that folder, then run Check.cmd again.")}
+            elseif(!(Test-Path -LiteralPath (Join-Path $ashitaDir "config\boot\$n.ini") -PathType Leaf)){$problems.Add("-OffProfile `"$n`" is not an Ashita profile: there is no $n.ini in $ashitaDir\config\boot. Profiles there: $((@(Get-ChildItem -LiteralPath (Join-Path $ashitaDir 'config\boot') -Filter '*.ini' -File -ErrorAction SilentlyContinue | ForEach-Object BaseName) | ForEach-Object {"'$_'"}) -join ', ').")}
+            elseif(@($ashitaNames | Where-Object {(OffLauncherName $_) -eq (OffLauncherName $n)}).Count -gt 1){$problems.Add("-OffProfile `"$n`": its start script would get the same file name as another profile's ($(OffLauncherName $n)). Rename one of the two profiles, then run Check.cmd again.")}
+            else{$ashitaOff+=$n}
+        }
+    }
+}
 if(!$Windower){$up=Split-Path $root -Parent;if($up -and (Test-Path -LiteralPath (Join-Path $up 'Windower.exe')) -and (Test-Path -LiteralPath (Join-Path $up 'settings.xml'))){$Windower=$up}}
 if($Windower -and !(Test-Path -LiteralPath $Windower -PathType Container)){$problems.Add("-Windower `"$Windower`" is not a folder. Pass the folder that holds Windower.exe and settings.xml (for example -Windower `"D:\Games\Windower4`").");$Windower=$null}
 if($Windower){
@@ -561,7 +578,8 @@ if($win){
     }
     foreach($n in $win.Off){Write-Output "Windower profile '$n': Clarity off. Install writes FFXI-Clarity-multibox\$(OffLauncherName $n); start that profile with it (its settings.xml values are left as they are)."}
 }
-if($win -and $win.Off.Count -and (ReadText (SafePath $root 'ReShade.ini')) -match '(?im)^\s*BasePath\s*='){Write-Output "WARNING: ReShade.ini sets [INSTALL] BasePath, which ReShade reads before RESHADE_BASE_PATH_OVERRIDE: the Clarity-off launchers will not switch anything off. Remove that BasePath line to use them."}
+foreach($n in $ashitaOff){Write-Output "Ashita profile '$n': Clarity off. Install writes FFXI-Clarity-multibox\$(OffLauncherName $n); start that account with it. Your other Ashita profiles keep Clarity on."}
+if((($win -and $win.Off.Count) -or $ashitaOff.Count) -and (ReadText (SafePath $root 'ReShade.ini')) -match '(?im)^\s*BasePath\s*='){Write-Output "WARNING: ReShade.ini sets [INSTALL] BasePath, which ReShade reads before RESHADE_BASE_PATH_OVERRIDE: the Clarity-off launchers will not switch anything off. Remove that BasePath line to use them."}
 if($retail){
     if($vana){
         Write-Output 'VanaCore: Clarity works only while the renderer is DirectX 8. Run Restore before you go back to DirectX 12, 11 or 9.'
@@ -673,8 +691,9 @@ function Fill-Launcher([string]$template,[string[]]$values){
     if($text -match '[^\x00-\x7F]'){$text=$text -replace '^@echo off\r\n',"@echo off`r`nchcp 65001 >nul`r`n"}
     return ($text + "`r`n")
 }
-function New-OffLauncher([string]$exe,[string]$profile) {
-    # Windower requires elevation. Set the per-process overrides only on the far side of UAC.
+function New-OffLauncher([string]$exe,[string]$profile,[switch]$Ashita) {
+    # Windower and Ashita-cli require elevation. Set the per-process overrides only on the far side of UAC.
+    # Windower takes the profile as -p="name", Ashita-cli as the name of its boot file.
     if ($exe -match $cmdBadPath -or $profile -match $cmdBadName) {throw 'Invalid batch launcher path or profile.'}
     $template=@'
 @echo off
@@ -688,15 +707,15 @@ if not exist "%~dp0off\ReShade.ini" goto missing
 if not exist "%~dp0off\Off.ini" goto missing
 if not exist "%~dp0Run-ClarityOff.cmd" goto missing
 if not exist "{0}" goto missing
-"%~dp0Run-ClarityOff.cmd" "{0}" -p="{1}"
+"%~dp0Run-ClarityOff.cmd" "{0}" {1}
 exit /b %errorlevel%
 :missing
-echo A file this start script needs is missing: Windower.exe, or Clarity's own files in this folder.
+echo A file this start script needs is missing: {2}, or Clarity's own files in this folder.
 echo Run Install.cmd again from the Clarity package to write the start scripts anew.
 pause
 exit /b 2
 '@
-    return (Fill-Launcher $template @($exe,$profile,''))
+    return (Fill-Launcher $template @($exe,$(if($Ashita){"`"$profile.ini`""}else{"-p=`"$profile`""}),(Split-Path $exe -Leaf)))
 }
 
 # Windower main: a plain .cmd that starts the profile with ReShade's keyboard and mouse hooks off (stock ReShade's
@@ -726,6 +745,7 @@ exit /b 2
     return (Fill-Launcher $template @($exe,$profile,(Split-Path $exe -Parent)))
 }
 
+foreach($n in $ashitaOff){$changes["FFXI-Clarity-multibox\$(OffLauncherName $n)"]=@{Text=(New-OffLauncher (Join-Path $ashitaDir 'Ashita-cli.exe') $n -Ashita)}}
 if($win){
     foreach($n in $win.Off){
         $exe=Join-Path $win.Dir 'Windower.exe'

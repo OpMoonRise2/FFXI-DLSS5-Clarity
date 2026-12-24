@@ -28,7 +28,7 @@ try {
     $wp = @(Get-WindowerProfiles $w)
     Assert ($wp.Count -eq 3 -and $wp[2].Folder -eq "$w\other" -and ($wp | ForEach-Object Name) -notcontains 'Broken') 'Windower profiles: game folder per profile, XML 1.1 header accepted, a missing loader left out'
     $script:kind = 'Windower'; $script:winDir = $w; $script:profiles = $wp
-    Fill-Choice 'Main account (Clarity on)' @($wp | ForEach-Object { Show-Name $_.Name }) $null; Sync-Windower
+    Fill-Choice 'Main account (Clarity on)' @($wp | ForEach-Object { Show-Name $_.Name }) $null; Sync-Profiles
     Assert ($script:target -eq $game -and $off.Items.Count -eq 1 -and $off.Items[0] -eq 'Alt One') 'Windower: only profiles on the same game are offered as alts'
     $off.SetItemChecked(0, $true)
     Assert ((Get-SetupArgs) -join '|' -eq "-Target|$game|-Windower|$w|-OffProfile|Alt One") 'Windower: target, Windower folder and the ticked alt are passed'
@@ -68,15 +68,43 @@ try {
         $wins = @($AE::RootElement.FindAll('Children', [Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty, [int]$ui.ProcessId)))
         $names = @($wins | ForEach-Object { $_.FindAll('Descendants', $all) } | ForEach-Object { $_.Current.Name })
         $win = $wins | Where-Object { $_.Current.Name -like 'Clarity  |  Final Fantasy XI*' } | Select-Object -First 1
-        Assert ($win -and $names -contains 'Ashita' -and $names -contains 'VanaCore' -and $names -notcontains 'Continue') 'started from Clarity Setup.cmd the window opens with its buttons and no error box'
+        Assert ($win -and $names -contains 'Ashita' -and $names -contains 'HorizonXI' -and $names -contains 'VanaCore' -and $names -notcontains 'Continue') 'started from Clarity Setup.cmd the window opens with its buttons and no error box'
         $r = $win.Current.BoundingRectangle; $wa = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
         Assert ($r.Width -gt 400 -and $r.Left -ge $wa.Left -and $r.Top -ge $wa.Top -and $r.Right -le $wa.Right) 'the opened window is on the screen, not minimised'
         $btn = $win.FindFirst('Descendants', [Windows.Automation.PropertyCondition]::new($AE::NameProperty, 'Ashita'))
         $post = Add-Type -PassThru -Name Post -Namespace ClarityTest -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
         [void]$post::PostMessage([IntPtr]$btn.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
-        for ($i = 0; $i -lt 60 -and !($names -match '^(Ready to install|Check stopped|\d+ things? to fix first)$'); $i++) { Start-Sleep -Milliseconds 500; $names = @($win.FindAll('Descendants', $all) | ForEach-Object { $_.Current.Name }) }
-        Assert (($names -match '^(Ready to install|Check stopped|\d+ things? to fix first)$') -and $names -notcontains 'Continue') 'a real click on Ashita runs the check and shows its result'
+        # One profile, so no multiboxing question: the check runs, then the one question before anything is installed.
+        $seen = '^(Check stopped|\d+ things? to fix first|Missing: .*)$|Install Clarity now\?'
+        for ($i = 0; $i -lt 60 -and !($names -match $seen); $i++) { Start-Sleep -Milliseconds 500; $names = @($AE::RootElement.FindAll('Children', [Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty, [int]$ui.ProcessId)) | ForEach-Object { $_.FindAll('Descendants', $all) } | ForEach-Object { $_.Current.Name }) }
+        Assert (($names -match $seen) -and $names -notcontains 'Continue') 'a real click on Ashita finds the game, runs the check and asks before installing'
     } finally { if ($ui) { Stop-Process -Id $ui.ProcessId -Force -ErrorAction SilentlyContinue } }
+    # Ashita multiboxing through the window: a second game folder with a main and two alts on one loader.
+    $a2 = Join-Path $root 'A2'; $g2 = "$a2\bootloader"; [void][IO.Directory]::CreateDirectory("$g2\host64"); [void][IO.Directory]::CreateDirectory("$a2\config\boot")
+    [IO.File]::WriteAllText("$g2\xiloader.exe", 'x'); [IO.File]::WriteAllText("$a2\Ashita-cli.exe", 'x'); Copy-Item "$NvidiaDir\*.dll" "$g2\host64"
+    foreach ($n in 'main', 'alt one', 'alt2') { [IO.File]::WriteAllLines("$a2\config\boot\$n.ini", @('[ashita.boot]', 'file = .\bootloader\xiloader.exe')) }
+    $script:kind = 'Ashita'; $script:ashDir = $a2; $script:winDir = $null; $script:profiles = @(Get-AshitaProfiles $a2); $script:multibox = $true
+    Fill-Choice 'Main account (Clarity on)' @($script:profiles | ForEach-Object Name) 'main'; Sync-Profiles
+    Assert ($script:target -eq $g2 -and (@($off.Items) -join '|') -eq 'alt one|alt2' -and $off.Visible -eq $offLabel.Visible) 'Ashita: the other profiles on the same game are offered as alts'
+    $off.SetItemChecked(0, $true); $script:extra = @('-SkipGpuCheck')
+    Assert ((Get-SetupArgs) -join '|' -eq "-Target|$g2|-Ashita|$a2|-OffProfile|alt one|-SkipGpuCheck") 'Ashita: target, Ashita folder and the ticked alt are passed'
+    Run-Install -NoTest
+    $start = "$g2\FFXI-Clarity-multibox\Start alt one - Clarity off.cmd"
+    Assert ($status.Text -eq 'Clarity installed' -and (Test-Path -LiteralPath $start) -and (Get-Content -Raw -LiteralPath $start).Contains("`"$a2\Ashita-cli.exe`" `"alt one.ini`"") -and $bOpen.Text -eq 'Open start files') 'Install through the window checks, installs and writes the alt start file in one go'
+    $desk = Join-Path $root 'desk'; [void][IO.Directory]::CreateDirectory($desk); Add-DesktopIcons @(Get-StartFiles) $desk
+    $lnk = "$desk\FFXI alt one - Clarity off.lnk"
+    Assert ((Test-Path -LiteralPath $lnk) -and (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath -eq $start) 'desktop icons, when asked for, start the start files'
+    [IO.File]::WriteAllText("$desk\FFXI mine.lnk", 'not ours'); Remove-DesktopIcons $desk
+    Assert (!(Test-Path -LiteralPath $lnk) -and (Test-Path -LiteralPath "$desk\FFXI mine.lnk")) 'Undo removes only the icons that start this game folder''s start files'
+    Run-Restore -NoQuestion
+    Assert ($status.Text -eq 'Clarity removed' -and !(Test-Path -LiteralPath $start) -and $bOpen.Text -eq 'Open game folder') 'Undo takes the alt start file out again'
+    # The two NVIDIA files: missing ones are named in plain words with where to get them; added ones let the check pass.
+    $g3 = Join-Path $root 'A3\bootloader'; [void][IO.Directory]::CreateDirectory("$g3\host64"); [IO.File]::WriteAllText("$g3\xiloader.exe", 'x')
+    $script:kind = 'Folder'; $script:ashDir = $null; $script:profiles = @(); $script:multibox = $false; $off.Items.Clear(); Use-Target $g3
+    $okay = Show-Check (Invoke-Setup 'Check' (Get-SetupArgs))
+    Assert (!$okay -and $status.Text -eq 'Missing: nvngx_dlss.dll and nvngx_dlssnr.dll' -and $detail.Text -match 'Add NVIDIA files' -and ($log.Lines -match 'RenoDX') -and ($log.Lines -match '^NEEDED: Supply Dependencies')) 'missing NVIDIA files are named, with where to get them and what to press'
+    Copy-Nvidia @(Get-ChildItem "$NvidiaDir\*.dll" | ForEach-Object FullName)
+    Assert ((Test-Path "$pkg\Dependencies\nvngx_dlss.dll") -and (Test-Path "$pkg\Dependencies\nvngx_dlssnr.dll") -and (Show-Check (Invoke-Setup 'Check' (Get-SetupArgs)))) 'added NVIDIA files go into Dependencies and the check then passes'
     # The window stays on the screen when it grows, and the Read me button hands Notepad one quoted path.
     $wa = [Drawing.Rectangle]::new(0, 0, 1920, 1040); $form.Top = $wa.Bottom - 200; Fit-Screen $wa
     Assert ($form.Bottom -le $wa.Bottom -and $form.Top -ge $wa.Top) 'the grown window is moved back onto the screen'

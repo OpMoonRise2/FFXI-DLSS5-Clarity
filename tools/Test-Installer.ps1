@@ -745,4 +745,21 @@ $chk = (& $setup -Action Check -Target $mb4.Loader -Windower $mb4.Windower -OffP
 Assert ($chk -notmatch 'NEEDED' -and $chk -match 'profile \(default\) has no window resolution and is left out') 'multibox: a doubled -OffProfile name and an unsized default profile do not stop the README recipe'
 Assert ((Get-Content -Raw "$Package\payload\FFXI-Clarity-multibox\Run-NoReShadeKeys.cmd") -match '(?s)if /i "%~nx1"=="Windower\.exe" \(.*Clarity on\.cmd') 'windower keys: Run-NoReShadeKeys.cmd sends Windower users to the start script'
 Assert ((Get-Content -Raw "$Package\Clarity Setup.cmd") -match 'if not exist "%~dp0ClaritySetup\.ps1"') 'setup window: started alone from inside the zip, it says to extract first'
+# Ashita multiboxing: -Ashita <folder> makes -OffProfile name boot profiles; each gets an elevating Clarity-off start script.
+$ax = Fixture 'ashita off'; $ash = Join-Path $root 'ashita root'; [void][IO.Directory]::CreateDirectory("$ash\config\boot"); [IO.File]::WriteAllText("$ash\Ashita-cli.exe", 'x')
+foreach ($n in 'main', 'alt', 'my alt') { [IO.File]::WriteAllLines("$ash\config\boot\$n.ini", @('[ashita.boot]', 'file = x')) }
+$chk = (& $setup -Action Check -Target $ax -Ashita $ash -OffProfile 'alt,my alt.ini') -join "`n"
+Assert ($chk -notmatch 'NEEDED' -and $chk -match "Ashita profile 'alt': Clarity off\. Install writes FFXI-Clarity-multibox\\Start alt - Clarity off\.cmd" -and $chk -match "Ashita profile 'my alt': Clarity off") 'ashita multibox: -Ashita with -OffProfile passes and names the start scripts'
+& $setup -Action Install -Target $ax -Ashita $ash -OffProfile 'alt,my alt.ini' | Out-Null
+$l = Get-Content -Raw -LiteralPath "$ax\FFXI-Clarity-multibox\Start my alt - Clarity off.cmd"
+Assert ($l.Contains('"%~dp0Run-ClarityOff.cmd" "' + "$ash\Ashita-cli.exe" + '" "my alt.ini"') -and (Test-Path -LiteralPath "$ax\FFXI-Clarity-multibox\Start alt - Clarity off.cmd") -and !(Test-Path -LiteralPath "$ax\FFXI-Clarity-multibox\Start main - Clarity off.cmd")) 'ashita multibox: the start script runs Ashita-cli.exe with the boot file through Run-ClarityOff.cmd, for the named profiles only'
+Assert ($l.Contains('-Verb RunAs') -and $l.IndexOf('-Verb RunAs') -lt $l.IndexOf('Run-ClarityOff.cmd" "') -and $l.Contains('is missing: Ashita-cli.exe,')) 'ashita multibox: administrator rights come first, and a missing Ashita-cli.exe is said'
+$runOff = Get-Content -Raw "$ax\FFXI-Clarity-multibox\Run-ClarityOff.cmd"
+Assert ($runOff.Contains('if /i "%~nx1"=="Ashita-cli.exe" set "CLARITY_ADMIN=1"') -and $runOff.IndexOf('if defined CLARITY_ADMIN') -lt $runOff.IndexOf('set "RESHADE_BASE_PATH_OVERRIDE')) 'ashita multibox: Run-ClarityOff.cmd refuses Ashita-cli.exe without administrator rights before setting anything'
+$bk = (Get-ChildItem $ax -Directory -Filter 'FFXI-Clarity-backup-*')[0].FullName; & $setup -Action Restore -Target $ax -Backup $bk | Out-Null
+Assert (!(Test-Path -LiteralPath "$ax\FFXI-Clarity-multibox\Start alt - Clarity off.cmd")) 'ashita multibox: restore removes the start scripts'
+$chk = (& $setup -Action Check -Target $ax -Ashita $ash -OffProfile 'nope') -join "`n"
+Assert ($chk -match "NEEDED: -OffProfile `"nope`" is not an Ashita profile" -and $chk -match "'alt'") 'ashita multibox: an unknown profile is refused and the real names listed'
+$chk = (& $setup -Action Check -Target $ax -Ashita "$root\no ashita here" -OffProfile 'alt') -join "`n"
+Assert ($chk -match 'NEEDED: No Ashita-cli\.exe in ') 'ashita multibox: a folder without Ashita-cli.exe is refused'
 'All installer tests passed.'

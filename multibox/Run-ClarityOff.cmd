@@ -2,7 +2,7 @@
 rem FFXI-DLSS5-Clarity: start a game launcher with Clarity switched OFF for the game windows it starts.
 rem Usage:   Run-ClarityOff.cmd "<launcher.exe>" [launcher arguments]
 rem Example: Run-ClarityOff.cmd "C:\Ashita\Ashita-cli.exe" alt.ini
-rem Windower: use the "Start <profile> - Clarity off.cmd" that Install.cmd -OffProfile writes; it asks for
+rem Windower and Ashita: use the "Start <profile> - Clarity off.cmd" that Clarity Setup writes; it asks for
 rem administrator access first and then calls this file.
 rem
 rem How it works: ReShade (dxgi.dll beside pol.exe or the loader) reads RESHADE_BASE_PATH_OVERRIDE when the game
@@ -16,15 +16,18 @@ if "%~1"=="" (
   pause
   exit /b 1
 )
-rem Windower runs as administrator. Started from a window that is not, Windows gives it a fresh environment at
-rem the administrator prompt, so the settings below never reach the game and the window runs WITH Clarity.
-rem Refuse that case instead of starting a window that silently has Clarity on.
-if /i "%~nx1"=="Windower.exe" (
+rem Windower and Ashita run as administrator. Started from a window that is not, Windows gives them a fresh
+rem environment at the administrator prompt, so the settings below never reach the game and the window runs WITH
+rem Clarity. Refuse that case instead of starting a window that silently has Clarity on.
+set "CLARITY_ADMIN="
+if /i "%~nx1"=="Windower.exe" set "CLARITY_ADMIN=1"
+if /i "%~nx1"=="Ashita-cli.exe" set "CLARITY_ADMIN=1"
+if defined CLARITY_ADMIN (
   "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "if ([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {exit 0} else {exit 1}"
   if errorlevel 1 (
-    echo Windower runs as administrator, and Windows drops the Clarity-off setting at the administrator prompt.
-    echo Start the profile with "Start <profile> - Clarity off.cmd" in this folder instead.
-    echo Install.cmd -Windower "C:\Windower4" -OffProfile "<profile>" writes it. See README.md, Multiboxing.
+    echo %~nx1 runs as administrator, and Windows drops the Clarity-off setting at the administrator prompt.
+    echo Start the account with its "Start ... - Clarity off.cmd" in this folder instead.
+    echo Clarity Setup.cmd writes it: answer Yes to the multiboxing question and tick the account.
     pause
     exit /b 1
   )

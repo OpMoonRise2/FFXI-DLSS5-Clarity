@@ -81,7 +81,7 @@ foreach ($p in $known.PSObject.Properties) {
 
 [void][IO.Directory]::CreateDirectory((Join-Path $out 'Dependencies'))
 [IO.File]::WriteAllText((Join-Path $out 'Dependencies\PUT-FILES-HERE.txt'),
-  "Place nvngx_dlss.dll and nvngx_dlssnr.dll here (NVIDIA; not redistributable). See README.md.`r`n")
+  "The two NVIDIA files go here: nvngx_dlss.dll and nvngx_dlssnr.dll. Clarity is not allowed to include them.`r`n`r`nEasiest: start Clarity Setup.cmd and press Add NVIDIA files. It puts them here for you.`r`nWhere to get them and which nvngx_dlssnr.dll your card needs: README.md, Requirements.`r`n")
 
 # Guard: nothing non-redistributable may slip in
 $banned = 'nvngx_dlss.dll','nvngx_dlssnr.dll','lumenite_*','Zenteon*','zzz_display_commander*','*AdjustDepth*','DisplayCommander.ini'
