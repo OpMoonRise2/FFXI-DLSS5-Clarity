@@ -2,6 +2,10 @@
 param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile, [string]$VanaCoreIni)
 $ErrorActionPreference='Stop'
 if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent($PSScriptRoot).FullName }
+# Paths as people paste them: quotes around them, a space or a backslash at the end.
+function CleanPath([string]$s) { $s = $s.Trim().Trim('"').Trim(); if ($s.Length -gt 3) { $s = $s.TrimEnd('\') }; $s }
+$Target = CleanPath $Target
+if ($Backup) { $Backup = CleanPath $Backup }
 function Hash([string]$p) {
     try {
         $stream=[IO.File]::OpenRead($p)
@@ -20,11 +24,67 @@ function Hash([string]$p) {
     }
 }
 function WriteText($p,$s) { [void][IO.Directory]::CreateDirectory((Split-Path $p -Parent)); [IO.File]::WriteAllText($p,$s,[Text.UTF8Encoding]::new($false)) }
-# Writes text in the encoding the file already has (VanaCore profiles may be UTF-16), UTF-8 without a mark otherwise.
-function WriteTextLike($p,$s) {
-    $enc=[Text.UTF8Encoding]::new($false)
-    if(Test-Path -LiteralPath $p){$b=[IO.File]::ReadAllBytes($p);if($b.Length -ge 2 -and $b[0] -eq 0xFF -and $b[1] -eq 0xFE){$enc=[Text.Encoding]::Unicode}elseif($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF){$enc=[Text.UTF8Encoding]::new($true)}}
-    [IO.File]::WriteAllText($p,$s,$enc)
+# A VanaCore profile belongs to its launcher and can be in any encoding (UTF-8, UTF-16, Shift-JIS, ANSI). Only ASCII is
+# ever added to it, so it is read in a way that gives every byte back unchanged: UTF-16 by its byte-order mark,
+# everything else one byte per character.
+function ReadIniBytes([string]$p) {
+    $b = [IO.File]::ReadAllBytes($p); $skip = 0; $enc = [Text.Encoding]::GetEncoding(28591)
+    if ($b.Length -ge 2 -and $b[0] -eq 0xFF -and $b[1] -eq 0xFE) { $enc = [Text.Encoding]::Unicode; $skip = 2 }
+    elseif ($b.Length -ge 2 -and $b[0] -eq 0xFE -and $b[1] -eq 0xFF) { $enc = [Text.Encoding]::BigEndianUnicode; $skip = 2 }
+    elseif ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) { $skip = 3 }
+    $head = [byte[]]::new($skip); [Array]::Copy($b, $head, $skip)
+    @{ Text = $enc.GetString($b, $skip, $b.Length - $skip); Enc = $enc; Head = $head }
+}
+function WriteIniBytes([string]$p, $f, [string]$text) {
+    $body = $f.Enc.GetBytes($text); $all = [byte[]]::new($f.Head.Length + $body.Length)
+    [Array]::Copy($f.Head, $all, $f.Head.Length); [Array]::Copy($body, 0, $all, $f.Head.Length, $body.Length)
+    [IO.File]::WriteAllBytes($p, $all)
+}
+# Makes [graphics] d3d8.ignore read 0 and says how, so Restore can put back exactly what was there:
+# 'value' (a line that said something else; Was holds it), 'line' (added under the existing section),
+# 'section' (section and line added at the end), 'file' (there was no profile file).
+function Set-VanaIgnore([string]$p) {
+    if (!(Test-Path -LiteralPath $p)) { [IO.File]::WriteAllBytes($p, [Text.Encoding]::ASCII.GetBytes("[graphics]`r`nd3d8.ignore=0`r`n")); return @{ Mode = 'file' } }
+    $f = ReadIniBytes $p; $t = $f.Text
+    $nl = $(if ($t.Contains("`r`n")) { "`r`n" } elseif ($t.Contains("`n")) { "`n" } else { "`r`n" })
+    $lines = [Collections.Generic.List[string]]::new(); $lines.AddRange([string[]][regex]::Split($t, '(?<=\n)'))
+    $in = $false; $head = -1; $key = -1
+    for ($k = 0; $k -lt $lines.Count; $k++) {
+        $c = $lines[$k].TrimEnd("`r", "`n")
+        if ($c -match '^\s*\[([^\]]+)\]') { $in = $Matches[1].Trim() -eq 'graphics'; if ($in -and $head -lt 0) { $head = $k }; continue }
+        if ($in -and $key -lt 0 -and $c -match '^\s*d3d8\.ignore\s*=') { $key = $k }
+    }
+    if ($key -ge 0) {
+        $c = $lines[$key].TrimEnd("`r", "`n"); $end = $lines[$key].Substring($c.Length)
+        $lines[$key] = 'd3d8.ignore=0' + $end; $rec = @{ Mode = 'value'; Was = $c }
+    } elseif ($head -ge 0) {
+        $c = $lines[$head].TrimEnd("`r", "`n"); $end = $lines[$head].Substring($c.Length)
+        if ($end) { $lines.Insert($head + 1, 'd3d8.ignore=0' + $end) } else { $lines[$head] = $c + $nl; $lines.Insert($head + 1, 'd3d8.ignore=0') }
+        $rec = @{ Mode = 'line' }
+    } else {
+        $t2 = [string]::Concat($lines); if ($t2 -and !$t2.EndsWith("`n")) { $t2 += $nl }
+        WriteIniBytes $p $f ($t2 + '[graphics]' + $nl + 'd3d8.ignore=0' + $nl); return @{ Mode = 'section' }
+    }
+    WriteIniBytes $p $f ([string]::Concat($lines)); $rec
+}
+# Takes back what Set-VanaIgnore did, as far as the profile still shows it. Returns $true when something was changed.
+function Undo-VanaIgnore([string]$p, $rec) {
+    $mode = "$($rec.Mode)"; if (!$mode) { $mode = 'line' }   # receipts of the first 1.3.9 builds hold the bare file name
+    $ours = '[ \t]*d3d8\.ignore[ \t]*=[ \t]*0[ \t]*'
+    if ($mode -eq 'file') {
+        $b = [IO.File]::ReadAllBytes($p)
+        if ([Text.Encoding]::ASCII.GetString($b) -eq "[graphics]`r`nd3d8.ignore=0`r`n") { Remove-Item -LiteralPath $p -Force; return $true }
+        $mode = 'section'
+    }
+    $f = ReadIniBytes $p; $t = $f.Text; $new = $t
+    if ($mode -eq 'value') { $was = "$($rec.Was)"; $new = ([regex]"(?m)^$ours(?=\r?$)").Replace($t, { param($m) $was }, 1) }
+    else {
+        if ($mode -eq 'section') { $new = ([regex]"(?<=^|\n)\[graphics\]\r?\n$ours\r?\n\z").Replace($t, '', 1) }
+        if ($new -eq $t) { $new = ([regex]"(?m)^$ours\r?\n").Replace($t, '', 1) }
+        if ($new -eq $t) { $new = ([regex]"\r?\n$ours\z").Replace($t, '', 1) }
+    }
+    if ($new -eq $t) { return $false }
+    WriteIniBytes $p $f $new; $true
 }
 function ReadText($p) { if(Test-Path -LiteralPath $p){[IO.File]::ReadAllText($p)}else{''} }
 function IsX64($p) {
@@ -51,7 +111,7 @@ function SafePath($base,$relative) {
 $root=(Resolve-Path -LiteralPath $Target).Path
 $manifest=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'manifest.json') | ConvertFrom-Json
 foreach($entry in $manifest.Files.PSObject.Properties){if((Hash (SafePath $PSScriptRoot $entry.Name)) -ne $entry.Value){throw "Package is damaged: $($entry.Name)"}}
-if($Action -ne 'Check' -and @(Get-Process pol,xiloader,phoenix-loader,dlss5-feed-host64,Windower,VanaCore -ErrorAction SilentlyContinue).Count){throw 'Close all FFXI / PlayOnline / VanaCore sessions, the Windower launcher and feeder hosts first.'}
+if($Action -ne 'Check' -and @(Get-Process pol,xiloader,phoenix-loader,horizon-loader,dlss5-feed-host64,Windower,VanaCore -ErrorAction SilentlyContinue).Count){throw 'Close all FFXI / PlayOnline / VanaCore sessions, the Windower launcher and feeder hosts first.'}
 # Windower's settings.xml may carry an XML 1.1 declaration, which .NET's XmlDocument refuses; it is parsed as 1.0
 # and written back with its own declaration. Windower reads either.
 function ReadWindowerXml([string]$p){
@@ -70,25 +130,33 @@ function WriteWindowerXml($p,$x){[IO.File]::WriteAllText($p,(WindowerXmlText $x)
 if($Action -eq 'Restore'){
     if(!$Backup){throw 'Specify -Backup with the backup directory printed after installation.'}
     $receipt=Get-Content -Raw -LiteralPath (Join-Path $Backup 'receipt.json') | ConvertFrom-Json
-    if($receipt.Target -ne $root){throw 'Backup belongs to another folder.'}
+    if("$($receipt.Target)".TrimEnd('\') -ne $root.TrimEnd('\')){throw 'Backup belongs to another folder.'}
+    if($receipt.VanaCore){foreach($i in $receipt.VanaCore.Inis){$n=$(if($i -is [string]){$i}else{"$($i.Name)"});if($n -notmatch '^vanacore[\w.-]*\.ini$'){throw 'Unexpected VanaCore profile name in receipt.'}}}
     # ReShade, OptiScaler and the feeder rewrite their own settings files when the game or Test.cmd runs, so a changed
     # one is expected: Restore keeps that copy under FFXI-Clarity-removed-*\changed-settings\ and carries on.
-    $ownSettings='^(ReShade\.ini|host64\\ReShade\.ini|host64\\OptiScaler\.ini|dlss5-feed\.cfg|FFXI-Clarity\.ini|ReshadeEffectShaderToggler\.ini|FFXI-Clarity-multibox\\off\\ReShade\.ini|FFXI-Clarity-multibox\\off\\Off\.ini)$'
-    foreach($e in $receipt.Files){$p=SafePath $root $e.Path;if(Test-Path -LiteralPath $p -PathType Container){throw "A folder is in the place of a file; restore stopped without writes: $($e.Path)"};if((!(Test-Path -LiteralPath $p) -or (Hash $p) -ne $e.After) -and $e.Path -notmatch $ownSettings){throw "Changed since installation; restore stopped without writes: $($e.Path)"};if($e.Before -and (Hash (SafePath $Backup $e.Path)) -ne $e.Before){throw 'Backup hash mismatch.'}}
+    $ownSettings='^(ReShade\.ini|host64\\ReShade\.ini|host64\\OptiScaler\.ini|dlss5-feed\.cfg|FFXI-Clarity\.ini|ReshadeEffectShaderToggler\.ini|FFXI-Clarity-multibox\\off\\ReShade\.ini|FFXI-Clarity-multibox\\off\\Off\.ini|dgVoodoo\.conf|presets\\[^\\]+\.ini)$'
+    # dgVoodoo.conf (dgVoodooCpl, Phoenix launcher) and the presets (ReShade saves them) are rewritten the same way.
+    # Where a file stands: 'installed' (as Install left it), 'done' (already as it was before Install, which is what a
+    # Restore that was interrupted leaves behind, so running it again finishes the job) or 'changed'.
+    function RestoreState($p,$e){
+        if(Test-Path -LiteralPath $p -PathType Leaf){$h=Hash $p;if($h -eq $e.After){return 'installed'};if($e.Before -and $h -eq $e.Before){return 'done'};return 'changed'}
+        if($e.Before){return 'changed'};'done'
+    }
+    foreach($e in $receipt.Files){$p=SafePath $root $e.Path;if(Test-Path -LiteralPath $p -PathType Container){throw "A folder is in the place of a file; restore stopped without writes: $($e.Path)"};if((RestoreState $p $e) -eq 'changed' -and $e.Path -notmatch $ownSettings){throw "Changed since installation; restore stopped without writes: $($e.Path)"};if($e.Before -and (Hash (SafePath $Backup $e.Path)) -ne $e.Before){throw 'Backup hash mismatch.'}}
     # Retail game-folder files: plain names only, checked like the rest before anything is written.
     $gameFiles=@();if($receipt.Game){$gameFiles=@($receipt.Game.Files)}
-    foreach($e in $gameFiles){if($e.Path -match '[\\/:]'){throw 'Unexpected game-folder path in receipt.'};$p=Join-Path $receipt.Game.Dir $e.Path;if(!(Test-Path -LiteralPath $p) -or (Hash $p) -ne $e.After){throw "Changed since installation; restore stopped without writes: $p"};if($e.Before -and (Hash (SafePath $Backup "game\$($e.Path)")) -ne $e.Before){throw 'Backup hash mismatch.'}}
+    foreach($e in $gameFiles){if($e.Path -match '[\\/:]'){throw 'Unexpected game-folder path in receipt.'};$p=Join-Path $receipt.Game.Dir $e.Path;if((RestoreState $p $e) -eq 'changed' -and $e.Path -ne 'dgVoodoo.conf'){throw "Changed since installation; restore stopped without writes: $p"};if($e.Before -and (Hash (SafePath $Backup "game\$($e.Path)")) -ne $e.Before){throw 'Backup hash mismatch.'}}
     $retired=Join-Path $root ('FFXI-Clarity-removed-'+[guid]::NewGuid().ToString('N'))
-    foreach($e in $receipt.Files){$p=SafePath $root $e.Path;$here=Test-Path -LiteralPath $p;if($e.Before){if($here -and (Hash $p) -ne $e.After){$keep=SafePath $retired "changed-settings\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $keep -Parent));Copy-Item -LiteralPath $p -Destination $keep};Copy-Item -LiteralPath (SafePath $Backup $e.Path) -Destination $p -Force}elseif($here){$dest=SafePath $retired $e.Path;[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
-    foreach($e in $gameFiles){$p=Join-Path $receipt.Game.Dir $e.Path;if($e.Before){Copy-Item -LiteralPath (SafePath $Backup "game\$($e.Path)") -Destination $p -Force}else{$dest=SafePath $retired "game\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
+    foreach($e in $receipt.Files){$p=SafePath $root $e.Path;if((RestoreState $p $e) -eq 'done'){continue};$here=Test-Path -LiteralPath $p;if($e.Before){if($here -and (Hash $p) -ne $e.After){$keep=SafePath $retired "changed-settings\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $keep -Parent));Copy-Item -LiteralPath $p -Destination $keep};Copy-Item -LiteralPath (SafePath $Backup $e.Path) -Destination $p -Force}elseif($here){$dest=SafePath $retired $e.Path;[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
+    foreach($e in $gameFiles){$p=Join-Path $receipt.Game.Dir $e.Path;$state=RestoreState $p $e;if($state -eq 'done'){continue};if($state -eq 'changed'){$keep=SafePath $retired "changed-settings\game\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $keep -Parent));Copy-Item -LiteralPath $p -Destination $keep};if($e.Before){Copy-Item -LiteralPath (SafePath $Backup "game\$($e.Path)") -Destination $p -Force}elseif(Test-Path -LiteralPath $p){$dest=SafePath $retired "game\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
     Write-Output "Restored original files. Newly added files were retained in $retired"
-    # Only the d3d8.ignore=0 line Install added is taken out of a VanaCore profile; the launcher owns the rest of it.
+    # Only what Install did to a VanaCore profile is taken back; the launcher owns the rest of the file.
     if($receipt.VanaCore){
         foreach($i in $receipt.VanaCore.Inis){
-            if($i -match '[\\/:]'){throw 'Unexpected VanaCore profile name in receipt.'}
-            $p=Join-Path $receipt.VanaCore.Dir $i;if(!(Test-Path -LiteralPath $p -PathType Leaf)){continue}
-            $old=ReadText $p;$new=[regex]::Replace($old,'(?m)^[ \t]*d3d8\.ignore[ \t]*=[ \t]*0[ \t]*\r?\n?','')
-            if($new -ne $old){WriteTextLike $p $new;Write-Output "VanaCore profile $i`: the d3d8.ignore=0 line Install added was taken out."}
+            $n=$(if($i -is [string]){$i}else{"$($i.Name)"});$p=Join-Path $receipt.VanaCore.Dir $n
+            if(!(Test-Path -LiteralPath $p -PathType Leaf)){continue}
+            try{if(Undo-VanaIgnore $p $i){Write-Output "VanaCore profile $n`: d3d8.ignore is back as it was before Install."}}
+            catch{Write-Output "VanaCore profile $n could not be changed ($($_.Exception.Message)). Everything else was restored. Close whatever has the file open (or clear its read-only mark) and run Restore.cmd again with the same backup."}
         }
     }
     # Windower rewrites settings.xml whenever its launcher saves, so a whole-file hash would block every restore.
@@ -96,7 +164,7 @@ if($Action -eq 'Restore'){
     if($receipt.Windower){
         $ws=$receipt.Windower.Settings
         if(!(Test-Path -LiteralPath $ws)){Write-Output "Windower settings.xml not found at $ws; nothing to restore there. The original is in $(Join-Path $Backup 'windower-settings.xml').";return}
-        $x=ReadWindowerXml $ws
+        try{$x=ReadWindowerXml $ws}catch{Write-Output "Windower settings.xml could not be read ($($_.Exception.Message)). Everything else was restored. Open and close the Windower launcher, then run Restore.cmd again with the same backup. The original file is in $(Join-Path $Backup 'windower-settings.xml').";return}
         foreach($pr in $receipt.Windower.Profiles){
             $node=@($x.Doc.SelectNodes('/settings/profile') | Where-Object {$_.GetAttribute('name') -eq $pr.Name})[0]
             $label=$(if($pr.Name){"'$($pr.Name)'"}else{'(default)'})
@@ -287,8 +355,13 @@ function WindowerExe([string]$exe,[string]$winDir){
     return $beside
 }
 # File name of the launcher Install writes for an -OffProfile profile (characters Windows refuses in a file name become _).
-function OffLauncherName([string]$n){"Start $($n -replace '[\\/:*?"<>|]','_') - Clarity off.cmd"}
-function OnLauncherName([string]$n){"Start $(if($n){$n -replace '[\\/:*?"<>|]','_'}else{'default profile'}) - Clarity on.cmd"}
+# The start scripts raise themselves to administrator, so nothing in their text or file name may be left to cmd's
+# parser: these characters are refused in a profile name and in the folder paths, and never appear in a file name.
+$cmdBadName='[&|<>^!%"\x00-\x1F]|\\$'
+$cmdBadPath='[&^!%"\x00-\x1F]'
+function LauncherFile([string]$n){($n -replace '[\\/:*?"<>|&^!%(),;=''`\x00-\x1F]','_').Trim()}
+function OffLauncherName([string]$n){"Start $(LauncherFile $n) - Clarity off.cmd"}
+function OnLauncherName([string]$n){"Start $(if($n){LauncherFile $n}else{'default profile'}) - Clarity on.cmd"}
 if(!$Windower){$up=Split-Path $root -Parent;if($up -and (Test-Path -LiteralPath (Join-Path $up 'Windower.exe')) -and (Test-Path -LiteralPath (Join-Path $up 'settings.xml'))){$Windower=$up}}
 if($Windower -and !(Test-Path -LiteralPath $Windower -PathType Container)){$problems.Add("-Windower `"$Windower`" is not a folder. Pass the folder that holds Windower.exe and settings.xml (for example -Windower `"D:\Games\Windower4`").");$Windower=$null}
 if($Windower){
@@ -308,7 +381,9 @@ if($Windower){
                 }
             }
             foreach($n in $offNames){
-                if($n -match '["%^!]'){$problems.Add("-OffProfile `"$n`": a profile name with a double quote, % ^ or ! cannot be started from a .cmd file. Rename the profile in the Windower launcher, then run Check.cmd again.")}
+                if($n -match $cmdBadName){$problems.Add("-OffProfile `"$n`": a profile name with a double quote, % ^ ! & | < > or a backslash at the end cannot be started from a .cmd file. Rename the profile in the Windower launcher, then run Check.cmd again.")}
+                elseif(@($offNames | Where-Object {(OffLauncherName $_) -eq (OffLauncherName $n)}).Count -gt 1){$problems.Add("-OffProfile `"$n`": its start script would get the same file name as another profile's ($(OffLauncherName $n)). Rename one of the two profiles in the Windower launcher, then run Check.cmd again.")}
+                elseif("$root|$winDir" -match $cmdBadPath){$problems.Add("-OffProfile: the game folder or the Windower folder has a character in its path that a .cmd file cannot carry (& ^ ! % or a double quote). Move or rename that folder, then run Check.cmd again.")}
                 elseif($offStarts -notcontains $n){$problems.Add("-OffProfile `"$n`" is not a Windower profile that starts a game from $root. Profiles there: $((@($winXml.Doc.SelectNodes('/settings/profile') | ForEach-Object {$_.GetAttribute('name')} | Where-Object {$_}) | ForEach-Object {"'$_'"}) -join ', '). Names must match exactly.")}
             }
             if($offStarts.Count -and !$winProfiles.Count){$problems.Add("Every Windower profile that starts a game from $root is in -OffProfile, so Clarity would run nowhere. Leave the profile of your main window out of -OffProfile.")}
@@ -365,7 +440,7 @@ if($VanaCoreIni -or (Test-Path -LiteralPath (Join-Path $root 'VanaCore.exe'))){
     $vHere=@(foreach($i in $vInis){
         if((Get-VanaCoreSetting $vDir $i 'client' 'retail') -eq '1'){continue}
         $exe=Get-VanaCoreGame $vDir $i;if(![IO.Path]::IsPathRooted($exe)){$exe=Join-Path $vDir $exe}
-        if([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($exe)) -ne $root.TrimEnd('\')){continue}
+        if("$([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($exe)))".TrimEnd('\') -ne $root.TrimEnd('\')){if($VanaCoreIni){$problems.Add("-VanaCoreIni: the game of $i does not start from $root (it starts $exe). Run Check.cmd from the Clarity folder inside the folder that program is in.")};continue}
         $r=Get-VanaCoreSetting $vDir $i 'graphics' 'renderer';if(!$r){$r='d3d8'}
         [pscustomobject]@{Ini=$i;Renderer=$r.ToLowerInvariant();Game=(Get-VanaCoreGameFolder $vDir $i);Size=(Get-VanaCoreBackground $vDir $i);Window=(Get-VanaCoreSetting $vDir $i 'ffxi' 'resolution.game')}
     })
@@ -436,8 +511,16 @@ if($win){
         Write-Output "Windower profile $($pr.Label): $($pr.Width)x$($pr.Height), 3D drawn at $($pr.BgW)x$($pr.BgH); $what."
     }
     Write-Output "ReShade.ini depth filter: Install sets $($win.Profiles[0].BgW)x$($win.Profiles[0].BgH) to match the Windower 3D size (-DepthFilter is not used with Windower)."
-    foreach($pr in $win.Profiles){if("$($pr.Name)" -match '[%"^!\r\n]'){Write-Output "Windower profile $($pr.Label): its name has a character a .cmd file cannot carry (percent sign, double quote, caret or exclamation mark), so no key-blocking start script is written for it. Rename the profile in the Windower launcher and run Install.cmd again to get one."}}
-    foreach($pr in $win.Profiles){if("$($pr.Name)" -notmatch '[%"^!\r\n]'){Write-Output "Windower keys: start profile $($pr.Label) with FFXI-Clarity-multibox\$(OnLauncherName $pr.Name), which Install writes. It starts Windower with ReShade's keyboard and mouse hooks off, so Windower console text and binds stay out of the game. Started from the Windower launcher instead, Clarity still runs but those keys can reach the game's chat line."}}
+
+    # Which main profiles get a key-blocking start script, and why the others do not.
+    $onStart=@();$onSeen=@{}
+    foreach($pr in $win.Profiles){
+        $file=OnLauncherName $pr.Name
+        if("$root|$($win.Dir)" -match $cmdBadPath){Write-Output "Windower profile $($pr.Label): the game folder or the Windower folder has a character in its path that a .cmd file cannot carry (& ^ ! % or a double quote), so no key-blocking start script is written. Move or rename that folder and run Install.cmd again to get one."}
+        elseif("$($pr.Name)" -match $cmdBadName){Write-Output "Windower profile $($pr.Label): its name has a character a .cmd file cannot carry (double quote, % ^ ! & | < > or a backslash at the end), so no key-blocking start script is written for it. Rename the profile in the Windower launcher and run Install.cmd again to get one."}
+        elseif($onSeen.ContainsKey($file.ToLowerInvariant())){Write-Output "Windower profile $($pr.Label): its start script would get the same file name as another profile's ($file), so none is written for it. Rename one of the two profiles in the Windower launcher and run Install.cmd again."}
+        else{$onSeen[$file.ToLowerInvariant()]=1;$onStart+=$pr;Write-Output "Windower keys: start profile $($pr.Label) with FFXI-Clarity-multibox\$(OnLauncherName $pr.Name), which Install writes. It starts Windower with ReShade's keyboard and mouse hooks off, so Windower console text and binds stay out of the game. Started from the Windower launcher instead, Clarity still runs but those keys can reach the game's chat line."}
+    }
     foreach($n in $win.Off){Write-Output "Windower profile '$n': Clarity off. Install writes FFXI-Clarity-multibox\$(OffLauncherName $n); start that profile with it (its settings.xml values are left as they are)."}
 }
 if($win -and $win.Off.Count -and (ReadText (SafePath $root 'ReShade.ini')) -match '(?im)^\s*BasePath\s*='){Write-Output "WARNING: ReShade.ini sets [INSTALL] BasePath, which ReShade reads before RESHADE_BASE_PATH_OVERRIDE: the Clarity-off launchers will not switch anything off. Remove that BasePath line to use them."}
@@ -554,7 +637,7 @@ function Fill-Launcher([string]$template,[string[]]$values){
 }
 function New-OffLauncher([string]$exe,[string]$profile) {
     # Windower requires elevation. Set the per-process overrides only on the far side of UAC.
-    if ($exe -match '[%"\r\n]' -or $profile -match '[%"\r\n]') {throw 'Invalid batch launcher path or profile.'}
+    if ($exe -match $cmdBadPath -or $profile -match $cmdBadName) {throw 'Invalid batch launcher path or profile.'}
     $template=@'
 @echo off
 setlocal DisableDelayedExpansion
@@ -563,11 +646,17 @@ set "CLARITY_STAGE=%~1"
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $id=[Security.Principal.WindowsIdentity]::GetCurrent(); if ([Security.Principal.WindowsPrincipal]::new($id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {exit 0}; if ($env:CLARITY_STAGE -eq 'elevated') {exit 1}; Start-Process -FilePath $env:CLARITY_ENTRY -ArgumentList 'elevated' -Verb RunAs; exit 42"
 if "%errorlevel%"=="42" exit /b 0
 if not "%errorlevel%"=="0" exit /b 1
-if not exist "%~dp0off\ReShade.ini" exit /b 2
-if not exist "%~dp0off\Off.ini" exit /b 2
-if not exist "%~dp0Run-ClarityOff.cmd" exit /b 2
-if not exist "{0}" exit /b 2
+if not exist "%~dp0off\ReShade.ini" goto missing
+if not exist "%~dp0off\Off.ini" goto missing
+if not exist "%~dp0Run-ClarityOff.cmd" goto missing
+if not exist "{0}" goto missing
 "%~dp0Run-ClarityOff.cmd" "{0}" -p="{1}"
+exit /b %errorlevel%
+:missing
+echo A file this start script needs is missing: Windower.exe, or Clarity's own files in this folder.
+echo Run Install.cmd again from the Clarity package to write the start scripts anew.
+pause
+exit /b 2
 '@
     return (Fill-Launcher $template @($exe,$profile,''))
 }
@@ -576,7 +665,7 @@ if not exist "{0}" exit /b 2
 # RESHADE_DISABLE_INPUT_HOOK). With the hooks on, ReShade sits in front of Windower's SetWindowsHookEx check, FFXI's own
 # keyboard hook gets in, and Windower console text and binds leak into the game. Same elevation step as the off launcher.
 function New-OnLauncher([string]$exe,[string]$profile) {
-    if ($exe -match '[%"\r\n]' -or $profile -match '[%"^!\r\n]') {throw 'Invalid batch launcher path or profile.'}
+    if ($exe -match $cmdBadPath -or $profile -match $cmdBadName) {throw 'Invalid batch launcher path or profile.'}
     $template=@'
 @echo off
 rem Written by FFXI-DLSS5-Clarity Install.cmd: starts this Windower profile with Clarity on and Windower's key blocking intact.
@@ -586,9 +675,15 @@ set "CLARITY_STAGE=%~1"
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $id=[Security.Principal.WindowsIdentity]::GetCurrent(); if ([Security.Principal.WindowsPrincipal]::new($id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {exit 0}; if ($env:CLARITY_STAGE -eq 'elevated') {exit 1}; Start-Process -FilePath $env:CLARITY_ENTRY -ArgumentList 'elevated' -Verb RunAs; exit 42"
 if "%errorlevel%"=="42" exit /b 0
 if not "%errorlevel%"=="0" exit /b 1
-if not exist "{0}" exit /b 2
+if not exist "{0}" goto missing
 set "RESHADE_DISABLE_INPUT_HOOK=1"
 start "" /D "{2}" "{0}" -p="{1}"
+exit /b 0
+:missing
+echo Windower.exe was not found where this start script expects it.
+echo Run Install.cmd again from the Clarity package to write the start scripts anew.
+pause
+exit /b 2
 '@
     return (Fill-Launcher $template @($exe,$profile,(Split-Path $exe -Parent)))
 }
@@ -598,8 +693,7 @@ if($win){
         $exe=Join-Path $win.Dir 'Windower.exe'
         $changes["FFXI-Clarity-multibox\$(OffLauncherName $n)"]=@{Text=(New-OffLauncher $exe $n)}
     }
-    foreach($pr in $win.Profiles){
-        if("$($pr.Name)" -match '[%"^!\r\n]'){continue}
+    foreach($pr in $onStart){
         $changes["FFXI-Clarity-multibox\$(OnLauncherName $pr.Name)"]=@{Text=(New-OnLauncher (Join-Path $win.Dir 'Windower.exe') "$($pr.Name)")}
     }
 }
@@ -637,10 +731,10 @@ if($win -and @($win.Profiles | Where-Object {$_.Set.Count}).Count){
 $vanaRecord=$null
 if($vanaLoad.Count){
     foreach($i in $vanaLoad){$p=Join-Path $vDir $i;if(Test-Path -LiteralPath $p){Copy-Item -LiteralPath $p -Destination (Join-Path $backupDir "vanacore-profile-$i")}}
-    $vanaRecord=[pscustomobject]@{Dir=$vDir;Inis=@($vanaLoad)}
+    $vanaDone=[Collections.Generic.List[object]]::new();$vanaRecord=[pscustomobject]@{Dir=$vDir;Inis=$vanaDone}
 }
 try{
-    foreach($i in $vanaLoad){$p=Join-Path $vDir $i;WriteTextLike $p (SetIni (ReadText $p) 'graphics' 'd3d8.ignore' '0')}
+    foreach($i in $vanaLoad){$did=Set-VanaIgnore (Join-Path $vDir $i);$vanaDone.Add([pscustomobject]@{Name=$i;Mode=$did.Mode;Was=$did.Was})}
     foreach($r in $records){$p=SafePath $root $r.Path;$c=$changes[$r.Path];[void][IO.Directory]::CreateDirectory((Split-Path $p -Parent));if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'}}else{WriteText $p $c.Text};$r.After=Hash $p}
     foreach($r in $gameRecords){$p=Join-Path $retail.Game $r.Path;$c=$gameChanges[$r.Path];if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'}}else{WriteText $p $c.Text};$r.After=Hash $p}
     if($winRecord){
@@ -649,15 +743,17 @@ try{
     }
 }catch{
     $failure=$_
+    # The profile first and on its own, so a file that cannot be put back further down does not leave the line in it.
+    foreach($i in $vanaLoad){try{$s=Join-Path $backupDir "vanacore-profile-$i";$p=Join-Path $vDir $i;if(Test-Path -LiteralPath $s){Copy-Item -LiteralPath $s -Destination $p -Force}elseif(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force}}catch{}}
     $failedFiles=Join-Path $backupDir 'failed-install-files'
     foreach($r in $records){$p=SafePath $root $r.Path;if($r.Before){Copy-Item -LiteralPath (SafePath $backupDir $r.Path) -Destination $p -Force}elseif(Test-Path -LiteralPath $p){$dest=SafePath $failedFiles $r.Path;[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
     foreach($r in $gameRecords){$p=Join-Path $retail.Game $r.Path;if($r.Before){Copy-Item -LiteralPath (SafePath $backupDir "game\$($r.Path)") -Destination $p -Force}elseif(Test-Path -LiteralPath $p){$dest=SafePath $failedFiles "game\$($r.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
     if($winRecord){Copy-Item -LiteralPath (Join-Path $backupDir 'windower-settings.xml') -Destination $win.Settings -Force}
-    foreach($i in $vanaLoad){$s=Join-Path $backupDir "vanacore-profile-$i";$p=Join-Path $vDir $i;if(Test-Path -LiteralPath $s){Copy-Item -LiteralPath $s -Destination $p -Force}elseif(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force}}
+
     throw $failure
 }finally{@{Target=$root;Files=@($records.ToArray());Game=$gameRecord;Windower=$winRecord;VanaCore=$vanaRecord;Version=$manifest.Version} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backupDir 'receipt.json') -Encoding UTF8}
 if($winRecord){Write-Output "Windower settings.xml updated (supersampling / bump mapping). Do not lower supersampling to 1 in the Windower launcher: that brings the blinking back."}
-if($vanaRecord){Write-Output "VanaCore profile $($vanaLoad -join ', '): d3d8.ignore=0 added under [graphics], so the game loads dgVoodoo's d3d8.dll."}
+if($vanaRecord){Write-Output "VanaCore profile $($vanaLoad -join ', '): d3d8.ignore=0 set under [graphics], so the game loads dgVoodoo's d3d8.dll."}
 Write-Output "Installed. Backup: $backupDir"
 Write-Output 'Select FFXI-Clarity.ini in ReShade for the first check. Existing presets remain available. Run Test.cmd before launching FFXI.'
 ReportLightingPack

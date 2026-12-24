@@ -37,7 +37,7 @@ FFXI is a 2002 32-bit Direct3D 8 game with no DLSS of its own. This package wire
 existing community work (credited in [CREDITS.md](CREDITS.md)) and adds a patched OptiScaler build
 that fixes the problems we hit on FFXI:
 
-| Problem | Fix (in the [OptiScaler_DLSSNR `ffxi-clarity` fork](https://github.com/OpMoonRise2/OptiScaler_DLSSNR/tree/v1.2.1-ffxi)) |
+| Problem | Fix (in the [OptiScaler_DLSSNR `ffxi-clarity` fork](https://github.com/OpMoonRise2/OptiScaler_DLSSNR/tree/ffxi-clarity)) |
 |---|---|
 | Everything smears while the camera moves | **Prevent DLAA motion smearing**: DLAA's history is reset every frame while neural rendering keeps its own |
 | One neural pass is too subtle | **Neural passes 1-3**, each pass with its own history, refining the previous pass's result |
@@ -269,7 +269,7 @@ Install.cmd -Windower "C:\Windower4" -OffProfile "Alts"
 (Several profiles: `-OffProfile "Alts,Mule"`.) The installer then:
 
 - writes `FFXI-Clarity-multibox\Start Alts - Clarity off.cmd`. Start that profile with it (make a desktop shortcut
-  to it); start your main profile from the Windower launcher as before.
+  to it); start your main profile with its `Start <profile> - Clarity on.cmd` (see [Windower 4](#windower-4)).
 - leaves the `Alts` profile out of the Windower changes: its supersampling and bump mapping stay as they are, and
   its window size no longer has to give the same 3D size as the main profile's. Without `-OffProfile`, two
   profiles with different sizes in one folder are refused, because ReShade's depth filter can match only one.
@@ -290,11 +290,11 @@ window opens. `Run-ClarityOff.cmd` sets it to `FFXI-Clarity-multibox\off\`, whic
 empty preset and no add-ons, and also sets `RESHADE_DISABLE_NETWORK_HOOK` (no add-ons at all) and
 `RESHADE_DISABLE_INPUT_HOOK` (ReShade leaves that window's keyboard and mouse alone). The launcher hands these
 to the game it starts. A `BasePath` line under `[INSTALL]` in your own `ReShade.ini` wins over the variable;
-`Check.cmd` warns about one.
+`Check.cmd` warns about one when `-OffProfile` is used. Remove that line if you use `Run-ClarityOff.cmd` yourself.
 
 ## What the installer changes
 
-It works only inside the bootloader folder it is pointed at (by default, the bootloader the package folder sits in).
+It works inside the bootloader folder it is pointed at (by default, the bootloader the package folder sits in). The only things it changes outside that folder are listed below under Windower 4, VanaCore and Retail.
 
 - **Wrappers: installed if missing, kept if identical, replaced if another build:** `d3d8.dll` (dgVoodoo 2.87.5;
   2.87.2, which 1.2.x shipped, is replaced), `dxgi.dll` and `host64\dxgi.dll` (ReShade). Another dgVoodoo or ReShade
@@ -324,7 +324,10 @@ It works only inside the bootloader folder it is pointed at (by default, the boo
     output API (for example D3D12) gets `OutputAPI = d3d11_fl11_0`, and one with no `VRAM` or less than 1 GB gets
     `VRAM=2048`. Everything else is kept, and so is a `VRAM` of 1 GB or more.
 - **Backups:** every file it replaces goes to `FFXI-Clarity-backup-<id>\` with a receipt. `Restore.cmd` puts
-  them back and moves the files it added aside; it stops if anything changed since the install.
+  them back and moves the files it added aside. It stops, before writing anything, if a program file changed since
+  the install. Settings files that the programs rewrite themselves (`ReShade.ini`, `dgVoodoo.conf`, the presets,
+  `OptiScaler.ini`, `dlss5-feed.cfg`) do not stop it: your changed copy is kept under
+  `FFXI-Clarity-removed-<id>\changed-settings\`. A Restore that was interrupted can be run again.
 - **It refuses, and writes nothing,** when Windows reports no NVIDIA RTX card, FFXI or the helper is running, `d3d8.dll` / `dxgi.dll` belong to
   another wrapper (not dgVoodoo / ReShade), `dgVoodoo.conf` is in dgVoodoo's binary format, another neural
   consumer (RenoDX, Deep Fried Chicken) is in `host64\`, the NVIDIA DLLs are missing, the folder is a launcher's
@@ -332,7 +335,11 @@ It works only inside the bootloader folder it is pointed at (by default, the boo
   its hash check. Each `NEEDED:` line in `Check.cmd` names the file and what to do.
 - **Windower 4 only:** the profile values in [Windower 4](#windower-4), in Windower's `settings.xml`. Profiles
   named in `-OffProfile` are left alone and get a `Start <profile> - Clarity off.cmd` in `FFXI-Clarity-multibox\`
-  (see [Multiboxing](#multiboxing-clarity-on-the-main-window-only)).
+  (see [Multiboxing](#multiboxing-clarity-on-the-main-window-only)). Every other profile gets a
+  `Start <profile> - Clarity on.cmd` there, which starts it with ReShade's keyboard and mouse hooks off.
+- **VanaCore only:** `d3d8.dll` and `dgVoodoo.conf` in the `FINAL FANTASY XI` folder, as for retail, and one line
+  in the VanaCore profile (`vanacore.<id>.ini`): `d3d8.ignore=0` under `[graphics]`. Nothing else in that file is
+  touched, whatever its encoding; a copy of it is kept in the backup folder and `Restore.cmd` takes the line out.
 - **Always added:** `FFXI-Clarity-multibox\` (`Run-ClarityOff.cmd`, `Run-NoReShadeKeys.cmd` and the empty
   `off\` ReShade folder). They do nothing until you start a window with them.
 - **Retail PlayOnline only:** `d3d8.dll` and `dgVoodoo.conf` in the `FINAL FANTASY XI` folder too (backed up
@@ -527,8 +534,9 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
 
 - DLL: `git clone -b ffxi-clarity --recurse-submodules https://github.com/OpMoonRise2/OptiScaler_DLSSNR`,
   then build `OptiScaler.sln` Release x64 (VS 2022+/v143 or v145). Output `x64\Release\OptiScaler.dll`
-  becomes `host64\winmm.dll`. The shipped `winmm.dll` is built from the source at tag `v1.2.1-ffxi` (its
-  `ProductVersion` carries that commit id and the build time). The shipped `nvngx.dll_dlssnr.dll` is the unmodified
+  becomes `host64\winmm.dll`. The shipped `winmm.dll` is built from commit `afefee69` (the `v1.2.1-ffxi` source
+  plus the memory fixes of 1.3.9: a memory check before a new model is made, cleanup of scratch buffers, hotkeys
+  only while the game or helper window is active). `manifest.json` in the package names the commit. The shipped `nvngx.dll_dlssnr.dll` is the unmodified
   forwarder from [Dagherbou's release `v0.2.0-patch1`](https://github.com/Dagherbou/OptiScaler_DLSSNR/releases/tag/v0.2.0-patch1).
 - Release zip: `tools\Build-Release.ps1 -StackDir <working, played-on bootloader>`. It refuses to build unless
   the stack's `host64\winmm.dll`, `host64\nvngx.dll_dlssnr.dll`, Feeder pair and `DLSS5_Feed.fx` match
@@ -624,16 +632,14 @@ Logs: `bootloader\dlss5-feed.log` (game side), `bootloader\host64\dlss5-feed-hos
 - **The OptiScaler menu does not open.** The key goes to the helper window, not the game: Alt+Tab to "DLSS 5
   Feed host" (or Ctrl+F9 in game) and press F6 or Insert. The title bar names the key.
 - **Windower: keys you bound or typed in the console reach the game anyway** (console text also appears in the
-  chat line, a Ctrl+Space bind opens chat). Reported on retail Windower 4 with Clarity 1.3.x. Our lead, not yet
-  confirmed on a PC: ReShade 6.8 replaces Windows' `GetMessage` with its own version that never calls the
-  function it replaced, so a filter another program put on `GetMessage` (as Windower may do to block keys)
-  is skipped. To check, close the game and start your profile with
-  `FFXI-Clarity-multibox\Run-NoReShadeKeys.cmd "C:\Windower4\Windower.exe" -p="Main"`. It keeps Clarity on but
-  turns ReShade's keyboard and mouse hooks off for that window. If the keys stay blocked that way, that is the
-  cause, and starting your main profile like this is the workaround until a fix. What you give up in that window:
-  the in-game ReShade overlay key (F5 / Home) and Ctrl+F9; the Ctrl+Shift+F1-F6 keys and the helper window
-  (Alt+Tab, then F6 / Insert) still work. Please report the result either way in an issue. Windows started with
-  `Run-ClarityOff.cmd` already run without those hooks.
+  chat line, a Ctrl+Space bind opens chat). Start that profile with
+  `FFXI-Clarity-multibox\Start <profile> - Clarity on.cmd`, which `Install.cmd` writes for every profile that runs
+  Clarity. It turns ReShade's keyboard and mouse hooks off for that window; see [Windower 4](#windower-4) for why
+  that is the cause. Tested on this PC with binds and console text: nothing reached the game. What you give up in
+  that window: the in-game ReShade overlay key (F5 / Home) and Ctrl+F9; the Ctrl+Shift+F1-F6 keys and the helper
+  window (Alt+Tab, then F6 / Insert) still work. `Run-NoReShadeKeys.cmd` does the same for other launchers that do
+  not ask for administrator rights; for Windower use the start script, because the setting is lost at Windower's
+  administrator prompt otherwise. Windows started with `Run-ClarityOff.cmd` already run without those hooks.
 - **Low fps right after login or zoning.** The first `600 frames:` line in `dlss5-feed.log` can read ~10 fps
   while the zone loads; check the next lines. Also check that FFXI's own background fps limit is not active
   while the game window lacks focus.

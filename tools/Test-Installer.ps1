@@ -460,7 +460,7 @@ $launcher = "$($mb.Loader)\FFXI-Clarity-multibox\Start Alts - Clarity off.cmd"
 Assert ((Test-Path -LiteralPath $launcher) -and (Get-Content -Raw -LiteralPath $launcher) -match ('"%~dp0Run-ClarityOff\.cmd" "' + [regex]::Escape("$($mb.Windower)\Windower.exe") + '" -p="Alts"')) 'multibox: launcher starts Windower.exe with -p="Alts" through Run-ClarityOff.cmd'
 $entry = Get-Content -Raw -LiteralPath $launcher
 Assert ($entry.Contains('-Verb RunAs') -and $entry.IndexOf('-Verb RunAs') -lt $entry.IndexOf('Run-ClarityOff.cmd') -and $entry.Contains('IsInRole')) 'multibox: elevation precedes the profile-local environment'
-Assert ($entry.Contains('if not exist "%~dp0off\ReShade.ini" exit /b 2') -and $entry.Contains('if not exist "%~dp0off\Off.ini" exit /b 2')) 'multibox: fail closed for a missing off configuration'
+Assert ($entry.Contains('if not exist "%~dp0off\ReShade.ini" goto missing') -and $entry.Contains('if not exist "%~dp0off\Off.ini" goto missing') -and $entry -match '(?s):missing.*pause\r\nexit /b 2') 'multibox: fail closed for a missing off configuration'
 # Windower main: Install writes a plain .cmd per active profile that elevates first, then starts the profile with
 # ReShade's input hooks off (the key leak fix, stock ReShade, no launcher program).
 $onEntry = "$($mb.Loader)\FFXI-Clarity-multibox\Start Main - Clarity on.cmd"
@@ -640,4 +640,63 @@ Assert (@(Get-ChildItem $rr -Recurse -Filter ReShade.ini | Where-Object { $_.Ful
 $rq = Fixture 'restore changed program'; & $setup -Action Install -Target $rq | Out-Null; $bk = (Get-ChildItem $rq -Directory -Filter 'FFXI-Clarity-backup-*').FullName
 Add-Content "$rq\FFXI-Clarity-multibox\Run-ClarityOff.cmd" "rem edited"; $refused = $false; try { & $setup -Action Restore -Target $rq -Backup $bk | Out-Null } catch { $refused = "$_" -match 'Changed since installation' }
 Assert ($refused -and (Test-Path "$rq\host64\winmm.dll")) 'restore: a changed program file still stops it before any write'
+# --- fixes from the 1.3.9 bug hunt ---
+# VanaCore profile: one line changes and every other byte stays, whatever the encoding; Restore gives the file back.
+function VanaBytes($n, [byte[]]$bytes) { $f = VanaFixture $n $d8; [IO.File]::WriteAllBytes($f.Ini, $bytes); $f }
+function SameBytes([byte[]]$a, [byte[]]$b) { [Convert]::ToBase64String($a) -eq [Convert]::ToBase64String($b) }
+$sjis = [Text.Encoding]::GetEncoding(932)
+$body = "[client]`r`nffxi=..\Game\FINAL FANTASY XI`r`n; " + [string][char]0x30D7 + [char]0x30ED + [char]0x30D5 + [char]0x30A1 + [char]0x30A4 + [char]0x30EB + [char]0x8868 + "`r`n[graphics]`r`nrenderer=d3d8`r`n[ffxi]`r`nresolution.background=3072x3072`r`n"
+$cases = @(
+    @('shift-jis', $sjis.GetBytes($body)),
+    @('utf-8 no mark', [Text.UTF8Encoding]::new($false).GetBytes($body)),
+    @('utf-8 with mark', ([byte[]](0xEF, 0xBB, 0xBF) + [Text.UTF8Encoding]::new($false).GetBytes($body))),
+    @('utf-16 big-endian', ([byte[]](0xFE, 0xFF) + [Text.Encoding]::BigEndianUnicode.GetBytes($body))),
+    @('unix line ends', [Text.Encoding]::ASCII.GetBytes(($body -replace '[^\x00-\x7F]', '?' -replace "`r`n", "`n"))),
+    @('graphics last, no line end', [Text.Encoding]::ASCII.GetBytes("[client]`r`nffxi=..\Game\FINAL FANTASY XI`r`n[ffxi]`r`nresolution.background=3072x3072`r`n[graphics]")),
+    @('no graphics section', [Text.Encoding]::ASCII.GetBytes("[client]`r`nffxi=..\Game\FINAL FANTASY XI`r`n[ffxi]`r`nresolution.background=3072x3072`r`n")),
+    @('header with a comment', [Text.Encoding]::ASCII.GetBytes("[client]`r`nffxi=..\Game\FINAL FANTASY XI`r`n[graphics] ; mine`r`nrenderer=d3d8`r`n[ffxi]`r`nresolution.background=3072x3072`r`n")),
+    @('was set to 1', [Text.Encoding]::ASCII.GetBytes("[client]`r`nffxi=..\Game\FINAL FANTASY XI`r`n[graphics]`r`nrenderer=d3d8`r`n  d3d8.ignore = 1   `r`n[ffxi]`r`nresolution.background=3072x3072`r`n"))
+)
+foreach ($case in $cases) {
+    $f = VanaBytes "vb $($case[0])" $case[1]
+    & $setup -Action Install -Target $f.Dir -VanaCoreIni $f.Ini | Out-Null
+    $after = [IO.File]::ReadAllBytes($f.Ini)
+    $added = [Text.Encoding]::GetEncoding(28591).GetString($after) -replace "`0", ''
+    $lost = $false; if ($case[0] -notmatch 'utf-16|was set') { $o = [Text.Encoding]::GetEncoding(28591).GetString($case[1]); $lost = ($added -replace 'd3d8\.ignore=0\r?\n?', '' -replace '\[graphics\]\r?\n?', '') -ne ($o -replace '\[graphics\]\r?\n?', '') }
+    Assert ($added -match '(?m)^d3d8\.ignore=0\r?$' -and @([regex]::Matches($added, '\[graphics\]')).Count -eq 1 -and !$lost -and (Test-Path "$($f.Game)\d3d8.dll")) "vanacore profile ($($case[0])): d3d8.ignore=0 goes in, nothing else changes"
+    & $setup -Action Restore -Target $f.Dir -Backup (Get-ChildItem $f.Dir -Directory -Filter 'FFXI-Clarity-backup-*').FullName | Out-Null
+    $back = [IO.File]::ReadAllBytes($f.Ini)
+    $same = SameBytes $back ([byte[]]$case[1])
+    Assert $same "vanacore profile ($($case[0])): Restore gives the file back byte for byte"
+}
+# A profile the launcher rewrote between Install and Restore: only our line goes.
+$f = VanaBytes 'vb rewritten' ([Text.Encoding]::ASCII.GetBytes("[client]`r`nffxi=..\Game\FINAL FANTASY XI`r`n[graphics]`r`nrenderer=d3d8`r`n[ffxi]`r`nresolution.background=3072x3072`r`n"))
+& $setup -Action Install -Target $f.Dir -VanaCoreIni $f.Ini | Out-Null
+[IO.File]::WriteAllText($f.Ini, "[graphics]`nd3d8.ignore=0`nrenderer=d3d8`n[client]`nffxi=..\Game\FINAL FANTASY XI`n[ffxi]`nresolution.background=3072x3072`nfps=30`n", [Text.ASCIIEncoding]::new())
+& $setup -Action Restore -Target $f.Dir -Backup (Get-ChildItem $f.Dir -Directory -Filter 'FFXI-Clarity-backup-*').FullName | Out-Null
+Assert ([IO.File]::ReadAllText($f.Ini) -eq "[graphics]`nrenderer=d3d8`n[client]`nffxi=..\Game\FINAL FANTASY XI`n[ffxi]`nresolution.background=3072x3072`nfps=30`n") 'vanacore profile: after the launcher rewrote it, Restore takes out only the d3d8.ignore line'
+# A game folder the profile names but that is not there must not become the retail install from the registry.
+$f = VanaFixture 'vb gone' ($d8 -replace 'ffxi=.*', 'ffxi=..\Nowhere\FINAL FANTASY XI'); $global:ClarityFakePolDir = 'C:\nowhere'; $global:ClarityFakeGameDir = $f.Game
+Assert (((& $setup -Action Check -Target $f.Dir) -join "`n") -match 'NEEDED: The FINAL FANTASY XI folder') 'vanacore: a named game folder that is missing is refused, not replaced by the registry one'
+$global:ClarityFakePolDir = $null; $global:ClarityFakeGameDir = $null
+# Restore: files the programs rewrite, a path as people paste it, and a second run after an interrupted one.
+$rs = Fixture 'restore more'; & $setup -Action Install -Target $rs | Out-Null; $bk = (Get-ChildItem $rs -Directory -Filter 'FFXI-Clarity-backup-*').FullName
+[IO.File]::WriteAllText("$rs\dgVoodoo.conf", "[General]`r`nOutputAPI = d3d11_fl11_0`r`n[DirectX]`r`nVRAM = 2048`r`n"); $preset = @(Get-ChildItem "$rs\presets" -Filter '*.ini')[0].FullName; Add-Content $preset "`r`n; saved by ReShade"
+Move-Item "$rs\dxgi.dll" "$rs\dxgi.moved"   # as an interrupted Restore leaves it: a file Install added is already gone
+& $setup -Action Restore -Target "$rs\" -Backup "`"$bk\`" " | Out-Null
+Assert (!(Test-Path "$rs\host64\winmm.dll") -and !(Test-Path "$rs\dgVoodoo.conf") -and !(Test-Path $preset)) 'restore: goes through with a rewritten dgVoodoo.conf and preset, a quoted path with a backslash, and a file already taken out'
+Assert (@(Get-ChildItem $rs -Recurse -Filter dgVoodoo.conf | Where-Object { $_.FullName -match 'FFXI-Clarity-removed-' }).Count -eq 1) 'restore: the rewritten dgVoodoo.conf is kept beside the removed files'
+& $setup -Action Restore -Target $rs -Backup $bk | Out-Null
+Assert (!(Test-Path "$rs\host64\winmm.dll")) 'restore: running it again on a finished restore is accepted and changes nothing'
+# Windower start scripts: nothing reaches cmd's parser.
+$mbx = WindowerFixture 'windower names' "  <profile name=`"Main`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n  <profile name=`"A&amp;calc`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n  <profile name=`"Alt(1)`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n  <profile name=`"Alt_1_`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n"
+$chk = (& $setup -Action Check -Target $mbx.Loader -Windower $mbx.Windower) -join "`n"
+Assert ($chk -match "profile 'A&calc': its name has a character a \.cmd file cannot carry" -and $chk -match "same file name as another profile's \(Start Alt_1_ - Clarity on\.cmd\)" -and $chk -notmatch 'NEEDED') 'windower keys: an ampersand in a name and two names with one file name are told, not written'
+$chk = (& $setup -Action Check -Target $mbx.Loader -Windower $mbx.Windower -OffProfile 'A&calc') -join "`n"
+Assert ($chk -match 'NEEDED: -OffProfile "A&calc"') 'multibox: -OffProfile with an ampersand is refused at Check'
+& $setup -Action Install -Target $mbx.Loader -Windower $mbx.Windower | Out-Null
+$made = @(Get-ChildItem "$($mbx.Loader)\FFXI-Clarity-multibox" -Filter 'Start*.cmd' | ForEach-Object Name | Sort-Object)
+Assert (($made -join '|') -eq 'Start Alt_1_ - Clarity on.cmd|Start Main - Clarity on.cmd' -and (Get-Content -Raw "$($mbx.Loader)\FFXI-Clarity-multibox\Start Alt_1_ - Clarity on.cmd") -match '-p="Alt\(1\)"') 'windower keys: file names carry no cmd characters, the profile name inside stays exact'
+Assert (!(@(Get-ChildItem "$($mbx.Loader)\FFXI-Clarity-multibox" -Filter '*.cmd' | ForEach-Object { Get-Content -Raw $_.FullName }) -match '&calc')) 'windower keys: no start script carries the ampersand name'
+Assert ((Get-Content -Raw "$($mbx.Loader)\FFXI-Clarity-multibox\Start Main - Clarity on.cmd") -match '(?s)if not exist "[^"]+" goto missing.*exit /b 0\r\n:missing.*pause\r\nexit /b 2') 'windower keys: a missing Windower.exe is said in the window instead of ending silently'
 'All installer tests passed.'

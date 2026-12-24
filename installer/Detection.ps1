@@ -30,6 +30,7 @@ function Get-VanaCoreGameFolder($dir,$ini){
         if(![IO.Path]::IsPathRooted($set)){$set=Join-Path $dir $set}
         $set=[IO.Path]::GetFullPath($set).TrimEnd('\')
         if(Test-Path -LiteralPath $set -PathType Container){return $set}
+        return   # named but not there: never fall back to another install
     }
     foreach($key in 'PlayOnlineUS','PlayOnlineEU','PlayOnline'){
         $f=(Get-ItemProperty -Path "HKLM:\SOFTWARE\WOW6432Node\$key\InstallFolder" -ErrorAction SilentlyContinue).'0001'
