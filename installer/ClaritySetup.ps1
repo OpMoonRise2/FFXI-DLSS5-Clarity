@@ -113,7 +113,7 @@ $null=ActionButton 'Game not found?' 475 222 126 {
     $picked=Ask-Folder 'the program your game runs in (pol.exe, xiloader.exe or VanaCore.exe)' $null
     if($picked){$script:kind='Folder';$script:winDir=$null;$off.Items.Clear();Fill-Choice '' @() $null;Use-Target $picked @()}
 }
-$null=ActionButton 'Read me' 612 222 124 {Start-Process -FilePath notepad.exe -ArgumentList "`\"$(Join-Path $PSScriptRoot 'README.md')`\""}
+$null=ActionButton 'Read me' 612 222 124 {Start-Process -FilePath notepad.exe -ArgumentList "`"$(Join-Path $PSScriptRoot 'README.md')`""}
 
 $status=Widget Label '' 25 300 710 34;$status.Font=New-Object Drawing.Font('Segoe UI Semibold',14)
 $detail=Widget Label '' 25 336 710 44
@@ -186,14 +186,22 @@ $choice.Add_SelectedIndexChanged({
     try{
         if($script:kind -eq 'Windower'){Sync-Windower}
         elseif($script:kind -eq 'Ashita'){Use-Target $script:profiles[$choice.SelectedIndex].Folder @()}
+        elseif($script:target){Set-Status "$($script:kind): ready to check" 'Another profile was chosen. Press Check to see what Install would do with it.';Show-Lines @()}
     }catch{Set-Status 'Stopped' $_.Exception.Message}
 })
+# Grown from the small start size, the window is moved up so its buttons stay on the screen; on a screen that is
+# too short for it, it gets the height that fits and a scroll bar.
+function Fit-Screen{
+    $wa=[Windows.Forms.Screen]::FromControl($form).WorkingArea
+    if($form.Height -gt $wa.Height){$form.AutoScroll=$true;$form.Height=$wa.Height}
+    $form.Top=[Math]::Max($wa.Top,[Math]::Min($form.Top,$wa.Bottom-$form.Height))
+}
 function Use-Target($folder,$extra){
     $script:busy=$true
     try{
         $script:target=$folder;$script:extra=@($extra);$folderBox.Text=$folder
         $offLabel.Visible=$off.Visible=($script:kind -eq 'Windower' -and $off.Items.Count -gt 0)
-        $form.ClientSize=$large
+        $form.ClientSize=$large;Fit-Screen
     }finally{$script:busy=$false}
     Set-Status "$($script:kind): ready to check" 'Press Check to see what Install would do. Nothing has been changed.'
     Show-Lines @()
@@ -262,17 +270,28 @@ function Run-GpuTest {
     elseif($pass){Set-Status 'DLSS works, the neural model did not start' 'See README.md, Troubleshooting: usually the wrong nvngx_dlssnr.dll for this card.'}
     else{Set-Status 'Graphics card test failed' 'This points at the graphics card, its driver or the two NVIDIA files. See README.md, Troubleshooting.'}
 }
-function Run-Restore {
+# Backups of this game folder that have not been put back yet (Restore marks a finished one), newest first.
+function Get-OpenBackups {
+    @(Get-ChildItem -LiteralPath $script:target -Directory -Filter 'FFXI-Clarity-backup-*' -ErrorAction SilentlyContinue |
+        Where-Object {(Test-Path -LiteralPath (Join-Path $_.FullName 'receipt.json')) -and !(Test-Path -LiteralPath (Join-Path $_.FullName 'restored.txt'))} | Sort-Object CreationTime -Descending)
+}
+function Run-Restore([switch]$NoQuestion) {
     if(!$script:target){throw 'Choose how you start the game first.'}
-    $backups=@(Get-ChildItem -LiteralPath $script:target -Directory -Filter 'FFXI-Clarity-backup-*' -ErrorAction SilentlyContinue | Where-Object {Test-Path -LiteralPath (Join-Path $_.FullName 'receipt.json')} | Sort-Object LastWriteTime -Descending)
-    if(!$backups.Count){throw 'There is no Clarity backup in this game folder, so there is nothing to undo here.'}
-    $b=$backups[0]
-    if([Windows.Forms.MessageBox]::Show("Undo the installation from $($b.LastWriteTime.ToString('g'))?`r`n`r`nYour files from before it are put back. Close the game first.`r`n`r`n$($b.FullName)",'Clarity','YesNo','Question','Button2') -ne 'Yes'){return}
+    $backups=Get-OpenBackups
+    if(!$backups.Count){throw 'There is no Clarity backup left to undo in this game folder.'}
+    $what=$(if($backups.Count -gt 1){"Install was run $($backups.Count) times here. Undo all of them, newest first?"}else{"Undo the installation from $($backups[0].CreationTime.ToString('g'))?"})
+    if(!$NoQuestion -and [Windows.Forms.MessageBox]::Show("$what`r`n`r`nYour files from before are put back. Close the game first.`r`n`r`n$(($backups | ForEach-Object FullName) -join "`r`n")",'Clarity','YesNo','Question','Button2') -ne 'Yes'){return}
     Set-Status 'Restoring...' ''
-    $r=Invoke-Setup 'Restore' @('-Target',$script:target,'-Backup',$b.FullName)
-    Show-Lines $r.Lines
-    if($r.Lines -match '^Restored original files'){Set-Status 'Clarity removed' 'Your files from before the installation are back.'}
-    else{Set-Status 'Restore stopped' 'Nothing was changed. The reason is in the box below.'}
+    $all=@();$ok=$true
+    foreach($b in $backups){
+        $r=Invoke-Setup 'Restore' @('-Target',$script:target,'-Backup',$b.FullName)
+        $all+=@($r.Lines | Where-Object {$_ -notmatch '^NOTE: Install was run more than once'})
+        if(!(Test-Path -LiteralPath (Join-Path $b.FullName 'restored.txt'))){$ok=$false;break}
+    }
+    Show-Lines $all
+    if($ok){Set-Status 'Clarity removed' 'Your files from before the installation are back.'}
+    elseif($all -match 'stopped without writes|Backup belongs to another folder|Backup hash mismatch|Close FFXI'){Set-Status 'Restore stopped' 'This step changed nothing. The reason is in the box below; fix it and press Undo again.'}
+    else{Set-Status 'Restore did not finish' 'Some files may already be back. The reason is in the box below; fix it and press Undo again.'}
 }
 if((Split-Path $PSScriptRoot -Leaf) -like '*-TEST-ONLY'){$form.Text+=' | LOCAL TEST'}
-if(!$TestOnly){[void]$form.ShowDialog();$form.Dispose()}
+if(!$TestOnly){$form.Add_Shown({$form.WindowState='Normal';$form.CenterToScreen();$form.Activate()});[void]$form.ShowDialog();$form.Dispose()}

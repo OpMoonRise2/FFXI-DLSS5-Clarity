@@ -44,6 +44,21 @@ try {
     $r = Invoke-Setup 'Restore' @('-Target', $game, '-Backup', $b)
     Assert (($r.Lines -match '^Restored original files') -and !(Test-Path "$game\dxgi.dll")) 'Restore runs through the window'
     Assert (!(Get-ChildItem ([Environment]::GetFolderPath('DesktopDirectory')) -Filter '*Clarity*.lnk' -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -gt (Get-Date).AddMinutes(-5) -and $_.Name -notlike 'Clarity test*' })) 'no desktop shortcut is created'
+    # Undo after Install was run twice: both runs are undone, newest first, and only then it says "removed".
+    $null = Invoke-Setup 'Install' (Get-SetupArgs); Add-Content "$game\dlss5-feed.cfg" "`r`nmine=1"; Start-Sleep -Milliseconds 1100
+    $null = Invoke-Setup 'Install' (Get-SetupArgs)
+    Assert (@(Get-OpenBackups).Count -eq 2 -and (Get-OpenBackups)[0].CreationTime -ge (Get-OpenBackups)[1].CreationTime) 'Undo sees both installation runs, newest first, and not the backup already restored'
+    Run-Restore -NoQuestion
+    Assert ($status.Text -eq 'Clarity removed' -and !(Test-Path "$game\dxgi.dll") -and !(Test-Path "$game\host64\winmm.dll") -and !@(Get-OpenBackups).Count) 'Undo after two Install runs takes everything out'
+    # Undo that cannot go through says so, and does not claim that Clarity is gone.
+    $null = Invoke-Setup 'Install' (Get-SetupArgs); Add-Content "$game\dlss5-feed.addon32" 'changed'
+    Run-Restore -NoQuestion
+    Assert ($status.Text -eq 'Restore stopped' -and (Test-Path "$game\dxgi.dll")) 'Undo that is refused says that nothing was changed'
+    # The window stays on the screen when it grows, and the Read me button hands Notepad one quoted path.
+    $wa = [Windows.Forms.Screen]::FromControl($form).WorkingArea; $form.Top = $wa.Bottom - 200; Fit-Screen
+    Assert ($form.Bottom -le $wa.Bottom -and $form.Top -ge $wa.Top) 'the grown window is moved back onto the screen'
+    $src = Get-Content -Raw "$pkg\ClaritySetup.ps1"
+    Assert ($src.Contains('-ArgumentList "`"$(Join-Path') -and !$src.Contains('`\"') -and $src.Contains('Add_Shown({$form.WindowState=')) 'Read me passes one quoted path; the window is restored when shown'
     $form.Dispose()
     'All setup window tests passed.'
 } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }

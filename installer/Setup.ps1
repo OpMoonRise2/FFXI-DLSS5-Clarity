@@ -1,11 +1,14 @@
 [CmdletBinding()]
 param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile, [string]$VanaCoreIni)
 $ErrorActionPreference='Stop'
+$targetGiven = ![string]::IsNullOrWhiteSpace($Target)
 if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent($PSScriptRoot).FullName }
 # Paths as people paste them: quotes around them, a space or a backslash at the end.
 function CleanPath([string]$s) { $s = $s.Trim().Trim('"').Trim(); if ($s.Length -gt 3) { $s = $s.TrimEnd('\') }; $s }
 $Target = CleanPath $Target
 if ($Backup) { $Backup = CleanPath $Backup }
+# Restore.cmd gives no -Target: a backup folder sits inside the folder it was made for, wherever the package is.
+if ($Action -eq 'Restore' -and !$targetGiven -and $Backup -and (Test-Path -LiteralPath (Join-Path $Backup 'receipt.json'))) { $Target = Split-Path ((Resolve-Path -LiteralPath $Backup).Path) -Parent }
 function Hash([string]$p) {
     try {
         $stream=[IO.File]::OpenRead($p)
@@ -26,7 +29,7 @@ function Hash([string]$p) {
 function WriteText($p,$s) { [void][IO.Directory]::CreateDirectory((Split-Path $p -Parent)); [IO.File]::WriteAllText($p,$s,[Text.UTF8Encoding]::new($false)) }
 # Puts a file in place so that an interruption leaves either the old file or the new one, never half of one.
 function PutBytes([string]$p, [byte[]]$bytes) {
-    $tmp = "$p.clarity-tmp"; [IO.File]::WriteAllBytes($tmp, $bytes)
+    [void][IO.Directory]::CreateDirectory((Split-Path $p -Parent)); $tmp = "$p.clarity-tmp"; [IO.File]::WriteAllBytes($tmp, $bytes)
     if (Test-Path -LiteralPath $p -PathType Leaf) {
         try { [IO.File]::Replace($tmp, $p, $null) } catch { Copy-Item -LiteralPath $tmp -Destination $p -Force; Remove-Item -LiteralPath $tmp -Force }
     } else { Move-Item -LiteralPath $tmp -Destination $p }
@@ -152,7 +155,7 @@ if($Action -eq 'Restore'){
     if(!$Backup){throw 'Specify -Backup with the backup directory printed after installation.'}
     $receipt=Get-Content -Raw -LiteralPath (Join-Path $Backup 'receipt.json') | ConvertFrom-Json
     if("$($receipt.Target)".TrimEnd('\') -ne $root.TrimEnd('\')){throw 'Backup belongs to another folder.'}
-    if($receipt.VanaCore){foreach($i in $receipt.VanaCore.Inis){$n=$(if($i -is [string]){$i}else{"$($i.Name)"});if($n -notmatch '^vanacore[\w.-]*\.ini$'){throw 'Unexpected VanaCore profile name in receipt.'}}}
+    if($receipt.VanaCore){foreach($i in $receipt.VanaCore.Inis){$n=$(if($i -is [string]){$i}else{"$($i.Name)"});if(!$n -or $n -match '[\\/:*?"<>|]' -or $n -notmatch '\.ini$'){throw 'Unexpected VanaCore profile name in receipt.'}}}
     # ReShade, OptiScaler and the feeder rewrite their own settings files when the game or Test.cmd runs, so a changed
     # one is expected: Restore keeps that copy under FFXI-Clarity-removed-*\changed-settings\ and carries on.
     $ownSettings='^(ReShade\.ini|host64\\ReShade\.ini|host64\\OptiScaler\.ini|dlss5-feed\.cfg|FFXI-Clarity\.ini|ReshadeEffectShaderToggler\.ini|FFXI-Clarity-multibox\\off\\ReShade\.ini|FFXI-Clarity-multibox\\off\\Off\.ini|dgVoodoo\.conf|presets\\[^\\]+\.ini)$'
@@ -170,35 +173,46 @@ if($Action -eq 'Restore'){
     $retired=Join-Path $root ('FFXI-Clarity-removed-'+[guid]::NewGuid().ToString('N'))
     foreach($e in $receipt.Files){$p=SafePath $root $e.Path;if((RestoreState $p $e) -eq 'done'){continue};$here=Test-Path -LiteralPath $p;if($e.Before){if($here -and (Hash $p) -ne $e.After){$keep=SafePath $retired "changed-settings\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $keep -Parent));Copy-Item -LiteralPath $p -Destination $keep};PutFile (SafePath $Backup $e.Path) $p}elseif($here){$dest=SafePath $retired $e.Path;[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
     foreach($e in $gameFiles){$p=Join-Path $receipt.Game.Dir $e.Path;$state=RestoreState $p $e;if($state -eq 'done'){continue};if($state -eq 'changed' -and (Test-Path -LiteralPath $p -PathType Leaf)){$keep=SafePath $retired "changed-settings\game\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $keep -Parent));Copy-Item -LiteralPath $p -Destination $keep};if($e.Before){PutFile (SafePath $Backup "game\$($e.Path)") $p}elseif(Test-Path -LiteralPath $p){$dest=SafePath $retired "game\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
-    Write-Output "Restored original files. Newly added files were retained in $retired"
+    Write-Output $(if(Test-Path -LiteralPath $retired){"Restored original files. Newly added files were retained in $retired"}else{'Restored original files. Nothing had to be moved aside: the files were already as before this installation.'})
+    $again=$false
+    # A finished backup is marked, so the setup window and the note below know which ones are still to do.
+    function RestoreDone{
+        if($again){return}
+        [IO.File]::WriteAllText((Join-Path $Backup 'restored.txt'),"Restored. This backup has been put back; it is kept only as a copy.`r`n")
+        $left=@(Get-ChildItem -LiteralPath $root -Directory -Filter 'FFXI-Clarity-backup-*' | Where-Object {$_.FullName.TrimEnd('\') -ne $Backup.TrimEnd('\') -and (Test-Path -LiteralPath (Join-Path $_.FullName 'receipt.json')) -and !(Test-Path -LiteralPath (Join-Path $_.FullName 'restored.txt'))} | Sort-Object CreationTime -Descending)
+        if($left.Count){Write-Output "NOTE: Install was run more than once here. This backup undid one run; $($left.Count) other backup folder(s) have not been restored yet. If Clarity's files are still in the game folder, restore those too, newest first: $(($left | ForEach-Object FullName) -join ', ')"}
+    }
     # Only what Install did to a VanaCore profile is taken back; the launcher owns the rest of the file.
     if($receipt.VanaCore){
         foreach($i in $receipt.VanaCore.Inis){
             $n=$(if($i -is [string]){$i}else{"$($i.Name)"});$p=Join-Path $receipt.VanaCore.Dir $n
             if(!(Test-Path -LiteralPath $p -PathType Leaf)){continue}
             try{if(Undo-VanaIgnore $p $i (Join-Path $Backup "vanacore-profile-$n")){Write-Output "VanaCore profile $n`: d3d8.ignore is back as it was before Install."}}
-            catch{Write-Output "VanaCore profile $n could not be changed ($($_.Exception.Message)). Everything else was restored. Close whatever has the file open (or clear its read-only mark) and run Restore.cmd again with the same backup."}
+            catch{$again=$true;Write-Output "VanaCore profile $n could not be changed ($($_.Exception.Message)). Everything else was restored. Close whatever has the file open (or clear its read-only mark) and run Restore.cmd again with the same backup."}
         }
     }
     # Windower rewrites settings.xml whenever its launcher saves, so a whole-file hash would block every restore.
     # Only the elements Install set are put back, and only while they still hold the value Install wrote.
     if($receipt.Windower){
         $ws=$receipt.Windower.Settings
-        if(!(Test-Path -LiteralPath $ws)){Write-Output "Windower settings.xml not found at $ws; nothing to restore there. The original is in $(Join-Path $Backup 'windower-settings.xml').";return}
+        if(!(Test-Path -LiteralPath $ws)){Write-Output "Windower settings.xml not found at $ws; nothing to restore there. The original is in $(Join-Path $Backup 'windower-settings.xml').";RestoreDone;return}
         try{$x=ReadWindowerXml $ws}catch{Write-Output "Windower settings.xml could not be read ($($_.Exception.Message)). Everything else was restored. Open and close the Windower launcher, then run Restore.cmd again with the same backup. The original file is in $(Join-Path $Backup 'windower-settings.xml').";return}
+        $put=0
         foreach($pr in $receipt.Windower.Profiles){
             $node=@($x.Doc.SelectNodes('/settings/profile') | Where-Object {$_.GetAttribute('name') -eq $pr.Name})[0]
             $label=$(if($pr.Name){"'$($pr.Name)'"}else{'(default)'})
             if(!$node){Write-Output "Windower profile $label no longer exists; skipped.";continue}
             foreach($s in $pr.Set){
                 $el=$node.SelectSingleNode($s.Element)
+                # Already as before Install (a Restore run for the second time): nothing to do and nothing to say.
+                if(($null -eq $s.Before -and !$el) -or ($el -and $null -ne $s.Before -and $el.InnerText -eq $s.Before -and "$($s.Before)" -ne "$($s.After)")){continue}
                 if(!$el -or $el.InnerText -ne $s.After){Write-Output "Windower profile $label`: <$($s.Element)> was changed after installation; kept as it is.";continue}
-                if($null -eq $s.Before){[void]$node.RemoveChild($el)}else{$el.InnerText=$s.Before}
+                if($null -eq $s.Before){[void]$node.RemoveChild($el)}else{$el.InnerText=$s.Before};$put++
             }
         }
-        WriteWindowerXml $ws $x
-        Write-Output "Windower settings.xml: the profile values Install set were put back. The original file is also in $(Join-Path $Backup 'windower-settings.xml')."
+        if($put){WriteWindowerXml $ws $x;Write-Output "Windower settings.xml: the profile values Install set were put back. The original file is also in $(Join-Path $Backup 'windower-settings.xml')."}
     }
+    RestoreDone
     return
 }
 if(!@(Get-ChildItem -LiteralPath $root -File -Filter '*.exe').Count){throw 'Choose the folder containing the FFXI loader/game executable, not the launcher download directory.'}
@@ -362,7 +376,7 @@ $win=$null
 # sets it to a folder with no effects and no add-ons (so no DLSS feed and no helper). Install writes one
 # "Start <profile> - Clarity off.cmd" per named profile. Those profiles are left out of the settings.xml changes and
 # of the one-3D-size rule below, because ReShade's depth filter only matters where the effects run.
-$offNames=@($OffProfile | ForEach-Object {"$_" -split ','} | ForEach-Object {$_.Trim()} | Where-Object {$_})
+$offNames=@($OffProfile | ForEach-Object {"$_" -split ','} | ForEach-Object {$_.Trim()} | Where-Object {$_} | Select-Object -Unique)
 $offStarts=@()
 # Where Windower starts a profile's <executable> (pol.exe when unset), in the launcher's own order: the path as
 # given, then beside Windower, then the PlayOnline install folder from the registry (retail).
@@ -420,6 +434,7 @@ if($Windower){
                     $set=@()
                     if($w -le 0 -or $h -le 0){
                         if($reg -and [int]$reg.'0001' -gt 0 -and [int]$reg.'0002' -gt 0){$w=[int]$reg.'0001';$h=[int]$reg.'0002';$set+=@{Element='width';Before=(& $get 'width');After="$w"},@{Element='height';Before=(& $get 'height');After="$h"}}
+                        elseif(!$name -and $offNames.Count -and $winProfiles.Count -gt 1){Write-Output "Windower profile (default) has no window resolution and is left out: Clarity is set up for your named profile."; continue}
                         else{$problems.Add("Windower profile $label has no window resolution. Set it in the Windower launcher, save, close the launcher, then run Check.cmd again.");continue}
                     }
                     $ss=0.0;$ssText=& $get 'supersampling'
@@ -459,12 +474,13 @@ if($VanaCoreIni -or (Test-Path -LiteralPath (Join-Path $root 'VanaCore.exe'))){
         if($vInis[0] -ne 'vanacore.ini' -and !(Test-Path -LiteralPath $VanaCoreIni -PathType Leaf)){$problems.Add("-VanaCoreIni: there is no $VanaCoreIni.");$vInis=@()}
     }else{$vInis=@(Get-Choices (Join-Path $root 'VanaCore.exe') | ForEach-Object {if($_){$_}else{'vanacore.ini'}})}
     $vHere=@(foreach($i in $vInis){
-        if((Get-VanaCoreSetting $vDir $i 'client' 'retail') -eq '1'){continue}
+        if((Get-VanaCoreSetting $vDir $i 'client' 'retail') -eq '1'){if($VanaCoreIni){$problems.Add("-VanaCoreIni: $i starts the retail PlayOnline client (retail=1), which loads from the PlayOnline folder. Install Clarity there instead; see README.md, Retail.")};continue}
         $exe=Get-VanaCoreGame $vDir $i;if(![IO.Path]::IsPathRooted($exe)){$exe=Join-Path $vDir $exe}
         if("$([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($exe)))".TrimEnd('\') -ne $root.TrimEnd('\')){if($VanaCoreIni){$problems.Add("-VanaCoreIni: the game of $i does not start from $root (it starts $exe). Run Check.cmd from the Clarity folder inside the folder that program is in.")};continue}
         $r=Get-VanaCoreSetting $vDir $i 'graphics' 'renderer';if(!$r){$r='d3d8'}
         [pscustomobject]@{Ini=$i;Renderer=$r.ToLowerInvariant();Game=(Get-VanaCoreGameFolder $vDir $i);Size=(Get-VanaCoreBackground $vDir $i);Window=(Get-VanaCoreSetting $vDir $i 'ffxi' 'resolution.game')}
     })
+    if(!$vHere.Count -and !$VanaCoreIni -and $vInis.Count -and (Test-Path -LiteralPath (Join-Path $root 'VanaCore.exe'))){$problems.Add("VanaCore.exe is in this folder, but none of its profiles ($($vInis -join ', ')) starts the game from here: a profile with retail=1 uses the PlayOnline folder (install Clarity there), and one that names a bootloader in another folder needs Clarity in that folder (run Check.cmd there with -VanaCoreIni `"<full path of the profile>`").")}
     if($vHere.Count){
         $vana=$true
         $v8=@($vHere | Where-Object Renderer -eq 'd3d8')
@@ -476,6 +492,7 @@ if($VanaCoreIni -or (Test-Path -LiteralPath (Join-Path $root 'VanaCore.exe'))){
             $retail=@{Game=$v8[0].Game}
             # VanaCore builds from 2026-12-24 on leave a d3d8.dll in the FINAL FANTASY XI folder out (d3d8.ignore, default 1).
             $vanaLoad=@($v8 | Where-Object {(Get-VanaCoreSetting $vDir $_.Ini 'graphics' 'd3d8.ignore') -ne '0'} | ForEach-Object Ini)
+            foreach($i in $vanaLoad){$pf=Join-Path $vDir $i;if((Test-Path -LiteralPath $pf -PathType Leaf) -and (Get-Item -LiteralPath $pf).IsReadOnly){$problems.Add("VanaCore profile $i is marked read-only, so the d3d8.ignore=0 line cannot be added to it. Clear the mark (right-click the file, Properties, untick Read-only), then run Check.cmd again.")}}
             if(!$PSBoundParameters.ContainsKey('DepthFilter')){
                 $sizes=@($v8 | ForEach-Object Size | Select-Object -Unique)
                 if($sizes.Count -gt 1){$problems.Add("These VanaCore profiles draw the 3D scene at different sizes ($(($v8 | ForEach-Object {"$($_.Ini): $($_.Size)"}) -join ', ')), and Clarity can match only one. Give them the same background resolution, or name the one for Clarity, for example Install.cmd -VanaCoreIni `"$($v8[0].Ini)`".")}

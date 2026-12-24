@@ -30,7 +30,8 @@ if /i "%~nx1"=="Windower.exe" (
   )
 )
 set "RESHADE_BASE_PATH_OVERRIDE=%~dp0off"
-rem No ReShade add-ons at all (belt and braces: off\ holds none), and no ReShade keyboard and mouse hooks.
+rem off\ holds no add-ons and an empty preset. No ReShade keyboard and mouse hooks either. (The NETWORK_HOOK line
+rem only matters to ReShade builds that know it; it does no harm in the others.)
 set "RESHADE_DISABLE_NETWORK_HOOK=1"
 set "RESHADE_DISABLE_INPUT_HOOK=1"
 start "" /D "%~dp1" %*

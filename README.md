@@ -287,7 +287,7 @@ starts the window, for example in a shortcut:
 
 How it works: ReShade (`dxgi.dll`) reads the `RESHADE_BASE_PATH_OVERRIDE` environment variable when the game
 window opens. `Run-ClarityOff.cmd` sets it to `FFXI-Clarity-multibox\off\`, which holds a ReShade.ini with an
-empty preset and no add-ons, and also sets `RESHADE_DISABLE_NETWORK_HOOK` (no add-ons at all) and
+empty preset and no add-ons (that is what switches them off), and also sets
 `RESHADE_DISABLE_INPUT_HOOK` (ReShade leaves that window's keyboard and mouse alone). The launcher hands these
 to the game it starts. A `BasePath` line under `[INSTALL]` in your own `ReShade.ini` wins over the variable;
 `Check.cmd` warns about one when `-OffProfile` is used. Remove that line if you use `Run-ClarityOff.cmd` yourself.
@@ -347,7 +347,7 @@ It works inside the bootloader folder it is pointed at (by default, the bootload
   refuses a DirectDraw wrapper beside `pol.exe` and other graphics wrappers in the game folder. See
   [Retail](#retail-playonline--steam).
 - **It never** downloads anything, touches drivers or the registry, changes launcher settings other than
-  Windower's (above), or installs LumeniteFX or Zenteon shaders.
+  Windower's profile values and the one VanaCore profile line (both above), or installs LumeniteFX or Zenteon shaders.
 
 ## Looks
 
@@ -378,8 +378,9 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
 
 ## Changes
 
-- **1.3.9** Replaces 1.3.4 to 1.3.8. Built on the 1.3.3 installer scripts: no Clarity Setup program, no launcher
-  program, no desktop shortcuts. Install is `Check.cmd`, `Install.cmd`, `Test.cmd` again.
+- **1.3.9** Replaces 1.3.4 to 1.3.8. Built on the 1.3.3 installer scripts: no Clarity Setup `.exe`, no launcher
+  program, no desktop shortcuts. Install is `Check.cmd`, `Install.cmd`, `Test.cmd` again, or the clickable window
+  `Clarity Setup.cmd` (a plain script that runs the same three steps; see [Install](#install)).
   - **VanaCore on DirectX 8** (see [VanaCore](#vanacore-directx-8)).
   - **Windower keys:** `Start <profile> - Clarity on.cmd` keeps Windower console text and binds out of the game with
     the stock ReShade (see [Windower 4](#windower-4)). The modified Windower ReShade of 1.3.4 and 1.3.5 is gone;

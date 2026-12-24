@@ -708,4 +708,41 @@ $made = @(Get-ChildItem "$($mbx.Loader)\FFXI-Clarity-multibox" -Filter 'Start*.c
 Assert (($made -join '|') -eq 'Start Alt_1_ - Clarity on.cmd|Start Main - Clarity on.cmd' -and (Get-Content -Raw "$($mbx.Loader)\FFXI-Clarity-multibox\Start Alt_1_ - Clarity on.cmd") -match '-p="Alt\(1\)"') 'windower keys: file names carry no cmd characters, the profile name inside stays exact'
 Assert (!(@(Get-ChildItem "$($mbx.Loader)\FFXI-Clarity-multibox" -Filter '*.cmd' | ForEach-Object { Get-Content -Raw $_.FullName }) -match '&calc')) 'windower keys: no start script carries the ampersand name'
 Assert ((Get-Content -Raw "$($mbx.Loader)\FFXI-Clarity-multibox\Start Main - Clarity on.cmd") -match '(?s)if not exist "[^"]+" goto missing.*exit /b 0\r\n:missing.*pause\r\nexit /b 2') 'windower keys: a missing Windower.exe is said in the window instead of ending silently'
+# --- fixes from the final review ---
+# A profile file name with a space, and one that does not start with "vanacore": Install takes them, so Restore must.
+$f = VanaFixture 'vb names' $d8; Copy-Item $f.Ini "$($f.Dir)\vanacore.aaaa - Copy.ini"
+& $setup -Action Install -Target $f.Dir | Out-Null
+$bk = (Get-ChildItem $f.Dir -Directory -Filter 'FFXI-Clarity-backup-*').FullName
+$out = (& $setup -Action Restore -Backup $bk) -join "`n"   # no -Target, as Restore.cmd runs it from a package kept elsewhere
+Assert ($out -match 'Restored original files' -and !(Test-Path "$($f.Dir)\dxgi.dll") -and (Get-Content -Raw "$($f.Dir)\vanacore.aaaa - Copy.ini") -notmatch 'd3d8\.ignore' -and (Test-Path "$bk\restored.txt")) 'restore: works without -Target from a package kept elsewhere, with a space in a profile name, and marks the backup'
+$f = VanaFixture 'vb main' $d8; Rename-Item $f.Ini 'main.ini'
+& $setup -Action Install -Target $f.Dir -VanaCoreIni "$($f.Dir)\main.ini" | Out-Null
+& $setup -Action Restore -Target $f.Dir -Backup (Get-ChildItem $f.Dir -Directory -Filter 'FFXI-Clarity-backup-*').FullName | Out-Null
+Assert (!(Test-Path "$($f.Dir)\dxgi.dll") -and (Get-Content -Raw "$($f.Dir)\main.ini") -notmatch 'd3d8\.ignore') 'restore: a profile named with -VanaCoreIni that is not called vanacore.*.ini is restored too'
+# A VanaCore folder where no profile starts the game from it is not a pass; a read-only profile is said at Check.
+$f = VanaFixture 'vb retail only' ($d8 + '[client]' -replace '^\[client\]$', "[client]`r`nretail=1")
+Assert (((& $setup -Action Check -Target $f.Dir) -join "`n") -match 'NEEDED: VanaCore\.exe is in this folder, but none of its profiles') 'vanacore: a folder whose only profile is retail=1 is refused with the reason'
+$f = VanaFixture 'vb readonly' $d8; (Get-Item $f.Ini).IsReadOnly = $true
+Assert (((& $setup -Action Check -Target $f.Dir) -join "`n") -match 'NEEDED: VanaCore profile vanacore\.aaaa\.ini is marked read-only') 'vanacore: a read-only profile is refused at Check, not at Install'
+(Get-Item $f.Ini).IsReadOnly = $false
+# Install twice, then Restore: the first run says another backup is left; a repeated Restore says nothing untrue.
+$mb2 = WindowerFixture 'windower twice' "  <profile name=`"Main`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n"
+& $setup -Action Install -Target $mb2.Loader -Windower $mb2.Windower | Out-Null
+Add-Content "$($mb2.Loader)\dlss5-feed.cfg" "`r`nmine=1"; Start-Sleep -Milliseconds 1100
+& $setup -Action Install -Target $mb2.Loader -Windower $mb2.Windower | Out-Null
+$bks = @(Get-ChildItem $mb2.Loader -Directory -Filter 'FFXI-Clarity-backup-*' | Sort-Object CreationTime -Descending)
+if ($bks.Count -eq 2) {
+    $out = (& $setup -Action Restore -Target $mb2.Loader -Backup $bks[0].FullName) -join "`n"
+    Assert ($out -match 'NOTE: Install was run more than once here' -and $out.Contains($bks[1].FullName) -and (Test-Path "$($mb2.Loader)\dxgi.dll")) 'restore: after two Install runs the newest backup names the one still to restore'
+    $out = (& $setup -Action Restore -Target $mb2.Loader -Backup $bks[1].FullName) -join "`n"
+    Assert ($out -notmatch 'NOTE:' -and !(Test-Path "$($mb2.Loader)\dxgi.dll") -and (Get-Content -Raw $mb2.Settings) -notmatch 'supersampling') 'restore: the older backup then takes everything out'
+    $out = (& $setup -Action Restore -Target $mb2.Loader -Backup $bks[1].FullName) -join "`n"
+    Assert ($out -notmatch 'was changed after installation|were put back|retained in' -and $out -match 'already as before') 'restore: a repeated run says nothing untrue'
+} else { 'SKIP: two-install restore (second Install made no new backup)' }
+# -OffProfile with a name given twice, and an unnamed default profile without a size.
+$mb4 = WindowerFixture 'windower default' "  <profile name=`"`">`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n  <profile name=`"Main`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n  <profile name=`"Alts`">`r`n    <width>1280</width>`r`n    <height>720</height>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n"
+$chk = (& $setup -Action Check -Target $mb4.Loader -Windower $mb4.Windower -OffProfile 'Alts,Alts') -join "`n"
+Assert ($chk -notmatch 'NEEDED' -and $chk -match 'profile \(default\) has no window resolution and is left out') 'multibox: a doubled -OffProfile name and an unsized default profile do not stop the README recipe'
+Assert ((Get-Content -Raw "$Package\payload\FFXI-Clarity-multibox\Run-NoReShadeKeys.cmd") -match '(?s)if /i "%~nx1"=="Windower\.exe" \(.*Clarity on\.cmd') 'windower keys: Run-NoReShadeKeys.cmd sends Windower users to the start script'
+Assert ((Get-Content -Raw "$Package\Clarity Setup.cmd") -match 'if not exist "%~dp0ClaritySetup\.ps1"') 'setup window: started alone from inside the zip, it says to extract first'
 'All installer tests passed.'
