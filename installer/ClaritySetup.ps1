@@ -191,9 +191,8 @@ $choice.Add_SelectedIndexChanged({
 })
 # Grown from the small start size, the window is moved up so its buttons stay on the screen; on a screen that is
 # too short for it, it gets the height that fits and a scroll bar.
-function Fit-Screen{
-    $wa=[Windows.Forms.Screen]::FromControl($form).WorkingArea
-    if($form.Height -gt $wa.Height){$form.AutoScroll=$true;$form.Height=$wa.Height}
+function Fit-Screen($wa=[Windows.Forms.Screen]::FromControl($form).WorkingArea){
+    if($form.Height -gt $wa.Height -and !$form.AutoScroll){$form.AutoScroll=$true;$form.Width+=[Windows.Forms.SystemInformation]::VerticalScrollBarWidth;$form.Height=$wa.Height}
     $form.Top=[Math]::Max($wa.Top,[Math]::Min($form.Top,$wa.Bottom-$form.Height))
 }
 function Use-Target($folder,$extra){

@@ -20,7 +20,7 @@ try {
     $ap = @(Get-AshitaProfiles "$root\Ashita")
     Assert ($ap.Count -eq 1 -and $ap[0].Name -eq 'main' -and $ap[0].Folder -eq $game) 'Ashita profiles: the working one, not example, not one whose loader is missing'
     Choose 'Ashita'
-    Assert ($script:target -eq $game -and $folderBox.Text -eq $game -and $form.ClientSize.Height -gt 700) 'choosing Ashita selects the game folder and opens the details'
+    Assert ($script:target -eq $game -and $folderBox.Text -eq $game -and ($form.ClientSize.Height -gt 700 -or $form.AutoScroll)) 'choosing Ashita selects the game folder and opens the details'
     Assert ((Get-SetupArgs) -join '|' -eq "-Target|$game") 'Ashita: only the target is passed to Setup.ps1'
     # Windower beside it: main + two alts on the same loader, one profile on another game.
     $w = Join-Path $root 'Windower'; [void][IO.Directory]::CreateDirectory("$w\other"); [IO.File]::WriteAllText("$w\Windower.exe", 'x'); [IO.File]::WriteAllText("$w\other\loader.exe", 'x')
@@ -57,6 +57,10 @@ try {
     # The window stays on the screen when it grows, and the Read me button hands Notepad one quoted path.
     $wa = [Windows.Forms.Screen]::FromControl($form).WorkingArea; $form.Top = $wa.Bottom - 200; Fit-Screen
     Assert ($form.Bottom -le $wa.Bottom -and $form.Top -ge $wa.Top) 'the grown window is moved back onto the screen'
+    if (!$form.AutoScroll) {
+        Fit-Screen ([Drawing.Rectangle]::new(0, 0, 1024, 728))
+        Assert ($form.AutoScroll -and $form.Height -eq 728 -and $form.Top -ge 0 -and $form.DisplayRectangle.Height -ge 748) 'on a short screen the window gets the height that fits and scrolls to its buttons'
+    }
     $src = Get-Content -Raw "$pkg\ClaritySetup.ps1"
     Assert ($src.Contains('-ArgumentList "`"$(Join-Path') -and !$src.Contains('`\"') -and $src.Contains('Add_Shown({$form.WindowState=')) 'Read me passes one quoted path; the window is restored when shown'
     $form.Dispose()
