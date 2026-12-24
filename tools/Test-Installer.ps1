@@ -44,6 +44,7 @@ Assert ($cfg -notmatch '(\r?\n){2}' -and !$cfg.StartsWith("`r`n") -and $cfg.Ends
 Assert ($cfg -match '(?m)^work_sharpness=0.49\r?$' -and $cfg -match '(?m)^hold_tolerance=0.040\r?$') 'fresh: tested cfg keys written'
 Assert ($cfg -match '(?m)^async_home=1\r?$' -and $cfg -match '(?m)^hold_strength=0.182\r?$' -and $cfg -match '(?m)^work_upscale=1\r?$') 'fresh: forced 1.17.0 stack keys written'
 $rs = Get-Content -Raw "$f\ReShade.ini"
+Assert ($rs -match '(?m)^TutorialProgress=4\r?$') 'fresh: ReShade tutorial banner off'
 Assert ($rs -match 'FilterResolutionWidth=4096' -and $rs -match 'UseAspectRatioHeuristics=4') 'fresh: depth filter written'
 Assert ($rs -notmatch '[A-Z]:\\') 'fresh: ReShade.ini has no absolute paths'
 Assert (($out -join "`n") -match 'Optional lighting pack not installed') 'fresh: missing lighting pack reported'
@@ -84,6 +85,7 @@ $cfg = Get-Content -Raw "$k2\dlss5-feed.cfg"
 Assert ($cfg -match '(?m)^cast_key=119\r?$' -and $cfg -match '(?m)^cast_mods=4\r?$') 'custom cast key kept'
 Assert ((Get-Content -Raw "$g\host64\ReShade.ini") -match 'KeyOverlay=35') 'existing helper ReShade.ini kept'
 $rs = Get-Content -Raw "$e\ReShade.ini"
+Assert ($rs -match '(?m)^TutorialProgress=4\r?$') 'existing: ReShade tutorial banner off'
 Assert ($rs -match 'PresetPath=.\\mine.ini' -and $rs -match 'FilterResolutionWidth=2048') 'existing: preset and user depth filter kept'
 
 # 3. Explicit -DepthFilter overrides
@@ -100,6 +102,7 @@ Assert (((& $setup -Action Check -Target $u) -join "`n") -match 'NEEDED: Existin
 
 # 4b. Another dgVoodoo / ReShade build (a launcher's, Deep Fried Chicken's): replaced with a backup, Restore undoes it.
 #     1.2.1 refused these with "differs from the tested stack". Same version resource, different bytes.
+try {
 $w = Fixture 'other wrapper builds'
 foreach ($rel in 'd3d8.dll','dxgi.dll','host64\dxgi.dll') {
     $b = [IO.File]::ReadAllBytes((Join-Path $Package "payload\$rel")); [IO.File]::WriteAllBytes("$w\$rel", $b + [byte[]](1,2,3))
@@ -113,6 +116,7 @@ $bk = (Get-ChildItem $w -Directory -Filter 'FFXI-Clarity-backup-*').FullName
 Assert ((Hash "$bk\d3d8.dll") -eq $before) 'other builds: original d3d8.dll backed up'
 & $setup -Action Restore -Target $w -Backup $bk | Out-Null
 Assert ((Hash "$w\d3d8.dll") -eq $before) 'other builds: restore put the original d3d8.dll back'
+} catch { if ("$_" -match 'virus|potentially unwanted|Windows security blocked') { 'SKIP: other wrapper builds (antivirus on this PC blocked the altered stand-in copies the test makes; nothing shipped is involved)' } else { throw } }
 $n = Fixture 'no nvidia' -NoNvidia
 $refused = $false; try { & $setup -Action Install -Target $n | Out-Null } catch { $refused = $true }
 Assert ($refused -and !(Test-Path "$n\host64\winmm.dll")) 'missing NVIDIA DLLs: refused, no writes'
@@ -453,10 +457,23 @@ $main = $x.settings.profile | Where-Object { $_.name -eq 'Main' }; $alts = $x.se
 Assert ($main.supersampling -eq '1.6' -and !$alts.supersampling -and !$alts.bumpmapping) 'multibox: settings.xml changed for the main profile only'
 Assert ((Get-Content -Raw "$($mb.Loader)\ReShade.ini") -match 'FilterResolutionWidth=4096' -and (Get-Content -Raw "$($mb.Loader)\ReShade.ini") -match 'FilterResolutionHeight=2304') 'multibox: depth filter follows the main profile'
 $launcher = "$($mb.Loader)\FFXI-Clarity-multibox\Start Alts - Clarity off.cmd"
-Assert ((Test-Path -LiteralPath $launcher) -and (Get-Content -Raw -LiteralPath $launcher) -match ('call "%~dp0Run-ClarityOff\.cmd" "' + [regex]::Escape("$($mb.Windower)\Windower.exe") + '" -p="Alts"')) 'multibox: launcher starts Windower.exe with -p="Alts" through Run-ClarityOff.cmd'
+Assert ((Test-Path -LiteralPath $launcher) -and (Get-Content -Raw -LiteralPath $launcher) -match ('"%~dp0Run-ClarityOff\.cmd" "' + [regex]::Escape("$($mb.Windower)\Windower.exe") + '" -p="Alts"')) 'multibox: launcher starts Windower.exe with -p="Alts" through Run-ClarityOff.cmd'
+$entry = Get-Content -Raw -LiteralPath $launcher
+Assert ($entry.Contains('-Verb RunAs') -and $entry.IndexOf('-Verb RunAs') -lt $entry.IndexOf('Run-ClarityOff.cmd') -and $entry.Contains('IsInRole')) 'multibox: elevation precedes the profile-local environment'
+Assert ($entry.Contains('if not exist "%~dp0off\ReShade.ini" exit /b 2') -and $entry.Contains('if not exist "%~dp0off\Off.ini" exit /b 2')) 'multibox: fail closed for a missing off configuration'
+# Windower main: Install writes a plain .cmd per active profile that elevates first, then starts the profile with
+# ReShade's input hooks off (the key leak fix, stock ReShade, no launcher program).
+$onEntry = "$($mb.Loader)\FFXI-Clarity-multibox\Start Main - Clarity on.cmd"
+Assert (Test-Path -LiteralPath $onEntry) 'windower keys: Install writes "Start Main - Clarity on.cmd" for the active profile'
+$onText = Get-Content -Raw -LiteralPath $onEntry
+Assert ($onText.Contains('-Verb RunAs') -and $onText.IndexOf('-Verb RunAs') -lt $onText.IndexOf('RESHADE_DISABLE_INPUT_HOOK=1') -and $onText.Contains('set "RESHADE_DISABLE_INPUT_HOOK=1"')) 'windower keys: elevation precedes the input-hook switch'
+Assert ($onText.Contains('start "" /D "' + $mb.Windower + '" "' + "$($mb.Windower)\Windower.exe" + '" -p="Main"') -and $onText -notmatch 'RESHADE_BASE_PATH_OVERRIDE') 'windower keys: starts Windower.exe -p="Main" with Clarity on'
+Assert (!(Test-Path -LiteralPath "$($mb.Loader)\FFXI-Clarity-multibox\Start Alts - Clarity on.cmd")) 'windower keys: no on-launcher for an -OffProfile profile'
+Assert (!(Get-ChildItem "$($mb.Loader)" -Recurse -Filter *.exe | Where-Object { $_.Name -match 'Clarity' })) 'no Clarity launcher program is installed'
 $off = "$($mb.Loader)\FFXI-Clarity-multibox"
 $runOff = Get-Content -Raw "$off\Run-ClarityOff.cmd"
 Assert ($runOff -match 'set "RESHADE_BASE_PATH_OVERRIDE=%~dp0off"' -and $runOff -match 'RESHADE_DISABLE_NETWORK_HOOK=1' -and $runOff.Contains("`r`n")) 'multibox: Run-ClarityOff.cmd points ReShade at off\ (CRLF)'
+Assert ($runOff.Contains('if /i "%~nx1"=="Windower.exe"') -and $runOff.Contains('IsInRole') -and $runOff.IndexOf('IsInRole') -lt $runOff.IndexOf('set "RESHADE_BASE_PATH_OVERRIDE')) 'multibox: Run-ClarityOff.cmd refuses Windower.exe without administrator rights before setting anything'
 Assert ((Get-Content -Raw "$off\off\ReShade.ini") -match '(?m)^PresetPath=\.\\Off\.ini' -and (Get-Content -Raw "$off\off\Off.ini") -match '(?m)^Techniques=\r?$') 'multibox: off\ holds an empty preset'
 Assert (!(Get-ChildItem "$off\off" -File | Where-Object { $_.Extension -in '.addon32','.addon','.fx','.fxh' })) 'multibox: off\ holds no add-ons or shaders'
 Assert ((Get-Content -Raw "$($mb.Loader)\ReShade.ini") -notmatch 'BasePath') 'multibox: the main ReShade.ini has no BasePath that would win over the override'
@@ -505,6 +522,7 @@ try {
     Assert (((& $setup -Action Check -Target $rp.Pol) -join "`n") -match 'Retail PlayOnline: FFXI loads Direct3D 8 from') 'retail: sibling FINAL FANTASY XI folder found without the registry'
     $global:ClarityFakePolDir = $rp.Pol
     # Another dgVoodoo build in the game folder is replaced with a backup, and Restore puts it back
+    try {
     $rd = RetailFixture 'retail other dgvoodoo'; $global:ClarityFakePolDir = $rd.Pol; $global:ClarityFakeGameDir = $rd.Game
     [IO.File]::WriteAllBytes("$($rd.Game)\d3d8.dll", [IO.File]::ReadAllBytes((Join-Path $Package 'payload\d3d8.dll')) + [byte[]](1,2,3)); $before = Hash "$($rd.Game)\d3d8.dll"
     Assert (((& $setup -Action Check -Target $rd.Pol) -join "`n") -match 'd3d8.dll in .*FINAL FANTASY XI is dgVoodoo .*Install replaces it') 'retail: other dgVoodoo in the game folder announced'
@@ -513,6 +531,7 @@ try {
     Assert ((Hash "$bk\game\d3d8.dll") -eq $before) 'retail: game-folder d3d8.dll backed up under game\'
     & $setup -Action Restore -Target $rd.Pol -Backup $bk | Out-Null
     Assert ((Hash "$($rd.Game)\d3d8.dll") -eq $before) 'retail: restore puts the game-folder d3d8.dll back'
+    } catch { if ("$_" -match 'virus|potentially unwanted|Windows security blocked') { 'SKIP: retail other dgVoodoo (antivirus on this PC blocked the altered stand-in copy the test makes; nothing shipped is involved)' } else { throw } }
     # Refusals, no writes: dgVoodoo's DirectDraw beside pol.exe; another wrapper in the game folder
     $rw2 = RetailFixture 'retail ddraw'; $global:ClarityFakePolDir = $rw2.Pol; $global:ClarityFakeGameDir = $rw2.Game
     Copy-Item (Join-Path $Package 'payload\d3d8.dll') "$($rw2.Pol)\DDraw.dll"; Copy-Item (Join-Path $Package 'payload\d3d8.dll') "$($rw2.Pol)\D3DImm.dll"
@@ -557,4 +576,48 @@ if ($OldD3d8) {
 
 Remove-Variable ClarityFakeGpus, ClarityFakeRegistryGpus, ClarityFakeSignature, ClarityFakePolDir, ClarityFakeGameDir, ClarityFakeFfxiReg -Scope Global
 Remove-Item $root -Recurse -Force
+# VanaCore on the game's own Direct3D 8: ReShade beside VanaCore.exe, dgVoodoo in the FINAL FANTASY XI folder (its
+# FFXiMain.dll is loaded by full path, which looks for d3d8.dll there), the 3D size from the profile ini.
+function VanaFixture($n, [string[]]$ini) {
+    $v = Fixture "$n\Vanacore"; [IO.File]::WriteAllText((Join-Path $v 'VanaCore.exe'), 'not a real exe')
+    $g = Join-Path $root "$n\Game\FINAL FANTASY XI"; New-Item -ItemType Directory $g -Force | Out-Null; [IO.File]::WriteAllText((Join-Path $g 'FFXiMain.dll'), 'not a real dll')
+    [IO.File]::WriteAllLines("$v\vanacore.aaaa.ini", $ini, [Text.Encoding]::Unicode)
+    @{ Dir = $v; Game = $g; Ini = "$v\vanacore.aaaa.ini" }
+}
+$d8 = '[client]','ffxi=..\Game\FINAL FANTASY XI','[graphics]','renderer=d3d8','[ffxi]','resolution.game=2560x1440','resolution.background=3072x3072'
+$pd3d8 = Hash (Join-Path $Package 'payload\d3d8.dll')
+$vc = VanaFixture 'vanacore d3d8' $d8
+$chk = (& $setup -Action Check -Target $vc.Dir) -join "`n"
+Assert ($chk -match 'VanaCore: FFXI loads Direct3D 8 from .*Game\\FINAL FANTASY XI' -and $chk -match 'depth filter: Install sets 3072x3072' -and $chk -match 'turn bump mapping on' -and $chk -notmatch 'NEEDED|Windower on retail') 'vanacore: game folder and 3D size read from the profile (UTF-16 ini)'
+& $setup -Action Install -Target $vc.Dir -VanaCoreIni $vc.Ini | Out-Null
+Assert ((Hash "$($vc.Game)\d3d8.dll") -eq $pd3d8 -and (Get-Content -Raw "$($vc.Game)\dgVoodoo.conf") -match 'OutputAPI=d3d11_fl11_0' -and (Test-Path "$($vc.Dir)\dxgi.dll") -and !(Test-Path "$($vc.Game)\dxgi.dll")) 'vanacore: dgVoodoo in the game folder, ReShade beside VanaCore.exe'
+Assert ((Get-Content -Raw "$($vc.Dir)\ReShade.ini") -match 'FilterResolutionWidth=3072') 'vanacore: depth filter follows the profile'
+Assert (!(Get-ChildItem $vc.Game -Filter 'FFXI-Clarity-write-test-*')) 'vanacore: write test leaves nothing behind'
+$bk = (Get-ChildItem $vc.Dir -Directory -Filter 'FFXI-Clarity-backup-*').FullName
+& $setup -Action Restore -Target $vc.Dir -Backup $bk | Out-Null
+Assert (!(Test-Path "$($vc.Game)\d3d8.dll") -and !(Test-Path "$($vc.Dir)\dxgi.dll") -and (Test-Path "$($vc.Game)\FFXiMain.dll")) 'vanacore: restore takes everything out again'
+# VanaCore's own defaults: no background set is 2048x2048, no ffxi= is the install in the registry
+$vr = VanaFixture 'vanacore defaults' @('[client]','attached=0'); $global:ClarityFakePolDir = 'C:\nowhere'; $global:ClarityFakeGameDir = $vr.Game
+$chk = (& $setup -Action Check -Target $vr.Dir) -join "`n"
+Assert ($chk -match 'Install sets 2048x2048' -and $chk -notmatch 'NEEDED') 'vanacore: defaults, game folder from the registry'
+$global:ClarityFakePolDir = $null; $global:ClarityFakeGameDir = $null
+Assert (((& $setup -Action Check -Target $vr.Dir) -join "`n") -match 'NEEDED: The FINAL FANTASY XI folder') 'vanacore: game folder not found is refused'
+foreach ($case in @(@('d3d12', ($d8 -replace 'renderer=d3d8','renderer=d3d12'), 'NEEDED: VanaCore draws the game with its own renderer'), @('auto', ($d8 -replace 'background=3072x3072','background=auto-150'), "NEEDED: This VanaCore profile's background resolution is 'auto-150'"))) {
+    $vx = VanaFixture "vanacore $($case[0])" $case[1]
+    Assert (((& $setup -Action Check -Target $vx.Dir) -join "`n") -match $case[2]) "vanacore: $($case[0]) refused with the reason"
+    $refused = $false; try { & $setup -Action Install -Target $vx.Dir | Out-Null } catch { $refused = $true }
+    Assert ($refused -and !(Test-Path "$($vx.Dir)\dxgi.dll") -and !(Test-Path "$($vx.Game)\d3d8.dll")) "vanacore: $($case[0]), install writes nothing"
+}
+# Two profiles: a DX12 one beside the DX8 one is ignored; two DX8 ones with different sizes need a name
+$v2 = VanaFixture 'vanacore two' $d8
+[IO.File]::WriteAllLines("$($v2.Dir)\vanacore.bbbb.ini", ($d8 -replace 'renderer=d3d8','renderer=d3d12'))
+Assert (((& $setup -Action Check -Target $v2.Dir) -join "`n") -notmatch 'NEEDED') 'vanacore: a DX12 profile beside the DX8 one does not block it'
+[IO.File]::WriteAllLines("$($v2.Dir)\vanacore.bbbb.ini", ($d8 -replace '3072x3072','4096x4096'))
+Assert (((& $setup -Action Check -Target $v2.Dir) -join "`n") -match 'NEEDED: These VanaCore profiles draw the 3D scene at different sizes') 'vanacore: two sizes refused'
+Assert (((& $setup -Action Check -Target $v2.Dir -VanaCoreIni 'vanacore.bbbb.ini') -join "`n") -match 'Install sets 4096x4096') 'vanacore: -VanaCoreIni picks the profile'
+# A start script's bootloader in the same folder is the game process
+$vb = VanaFixture 'vanacore boot' (@('[client]','bootloader=xiloader.exe') + $d8[1..6]); [IO.File]::WriteAllText("$($vb.Dir)\xiloader.exe", 'x')
+& $setup -Action Install -Target $vb.Dir | Out-Null
+Assert ((Hash "$($vb.Game)\d3d8.dll") -eq $pd3d8) 'vanacore: bootloader profile also gets dgVoodoo in the game folder'
+
 'All installer tests passed.'
