@@ -1,5 +1,43 @@
 # FFXI-DLSS5-Clarity
 
+## Clarity 1.3.3
+
+[Download the original tutorial package](https://github.com/OpMoonRise2/FFXI-DLSS5-Clarity/releases/tag/v1.3.3).
+The walkthrough shows 1.3.2. The 1.3.3 ZIP retains the rendering stack and adds a check for the wrong Ashita folder.
+Its SHA-256 is `2096289413DA3BF93C4C4F06410F231159540AA90D81D1BEF5FE0650FA331A22`.
+Use the original Check.cmd, Install.cmd and Test.cmd steps below. No separate Clarity launcher is required.
+
+### Maintenance changes in the source tree
+
+The following options require a package built from this source. The original download above predates them.
+
+- **Ashita, HorizonXI and Phoenix** — keep the package inside the loader directory. The folder check now recognizes versioned names such as `xiloader-3.0.0.exe`.
+- **VanaCore** — select the game's native DX8 renderer in the profile first. Extract the package beside VanaCore.exe. Run `Check.cmd -VanaCoreRenderer DX8 -VanaCoreGame "D:\Games\FINAL FANTASY XI"` with your actual game path, then use the same options with Install.cmd. You are confirming the renderer manually. The game directory must contain FFXiMain.dll. The game gets dgVoodoo and the loader gets ReShade and host64. Other renderers are unsupported.
+- **Windower 4** — add `-OffProfile "Alt"` to Check.cmd and Install.cmd, together with the usual -Windower argument when needed. This excludes the named profile from resolution checks and settings edits. It does not switch off rendering by itself.
+
+### Multiboxing without an extra launcher
+
+Leave the main instance running. For an alt, use a separate loader directory without Clarity when your client allows it.
+For a shared loader, open a fresh PowerShell window and set these values there only. Replace the path with the installed Clarity-off folder beside the game loader.
+
+```powershell
+$env:RESHADE_BASE_PATH_OVERRIDE = (Resolve-Path -LiteralPath 'D:\Games\loader\Clarity-off' -ErrorAction Stop).Path
+$env:RESHADE_DISABLE_INPUT_HOOK = '1'
+$env:RESHADE_DISABLE_NETWORK_HOOK = '1'
+```
+
+Start your usual Ashita, Windower or VanaCore client from that same shell, then select the alt. Close the shell when done.
+For Windower console key leakage on the main, set only `RESHADE_DISABLE_INPUT_HOOK` to `1` in its own shell before starting Windower.
+Do not save these variables system-wide. Existing launcher processes and account or elevation changes can prevent inheritance.
+Check that the alt starts without a second Feed host. Shared-loader behavior still needs live testing per client.
+
+### Renderer maintenance
+
+`tools/OptiScaler-FFXI.patch` targets the FFXI OptiScaler fork at `79bb69a6`. It adds foreground routing for Ctrl+Shift+F1–F6, tracks held keys across focus changes, checks the GPU budget and releases partial scratch allocations on failure.
+The patch includes CPU tests in tests/ClarityFocus.cpp and tests/NrScratch.cpp. It is source only.
+The packaged DLL remains pinned to the original 1.3.3 hash. The fixes require a separately verified renderer build before gameplay validation.
+
+
 DLSS DLAA + DLSS 5 neural rendering for **Final Fantasy XI**, packaged for the loaders people
 actually use (Ashita, HorizonXI, Phoenix, Windower 4, retail PlayOnline / Steam), without blurring when the camera moves.
 

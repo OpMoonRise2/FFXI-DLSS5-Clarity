@@ -1,6 +1,6 @@
 # Filesystem tests for installer\Setup.ps1 against throwaway fake bootloaders. No game or GPU involved.
 # -OldD3d8: dgVoodoo 2.87.2's D3D8.dll (shipped by 1.2.x) for the upgrade case; skipped when not given.
-param([Parameter(Mandatory)][string]$Package, [Parameter(Mandatory)][string]$NvidiaDir, [string]$OldD3d8)
+param([Parameter(Mandatory)][string]$Package, [Parameter(Mandatory)][string]$NvidiaDir, [string]$OldD3d8, [string]$OtherStack)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path ([IO.Path]::GetTempPath()) ('ffxi-clarity-test-' + [guid]::NewGuid().ToString('N'))
 function Assert($c, $m) { if (!$c) { throw "FAIL: $m" }; "PASS: $m" }
@@ -97,11 +97,12 @@ $refused = $false; try { & $setup -Action Install -Target $u | Out-Null } catch 
 Assert ($refused -and !(Test-Path "$u\host64\winmm.dll")) 'unknown wrapper: refused, no writes'
 Assert (((& $setup -Action Check -Target $u) -join "`n") -match 'NEEDED: Existing d3d8.dll is not dgVoodoo.*Move it out') 'unknown wrapper: Check says to move it aside'
 
+if ($OtherStack) {
 # 4b. Another dgVoodoo / ReShade build (a launcher's, Deep Fried Chicken's): replaced with a backup, Restore undoes it.
 #     1.2.1 refused these with "differs from the tested stack". Same version resource, different bytes.
 $w = Fixture 'other wrapper builds'
 foreach ($rel in 'd3d8.dll','dxgi.dll','host64\dxgi.dll') {
-    $b = [IO.File]::ReadAllBytes((Join-Path $Package "payload\$rel")); [IO.File]::WriteAllBytes("$w\$rel", $b + [byte[]](1,2,3))
+    Copy-Item -LiteralPath (Join-Path $OtherStack $rel) -Destination "$w\$rel"
 }
 $before = Hash "$w\d3d8.dll"
 $chk = (& $setup -Action Check -Target $w) -join "`n"
@@ -112,6 +113,7 @@ $bk = (Get-ChildItem $w -Directory -Filter 'FFXI-Clarity-backup-*').FullName
 Assert ((Hash "$bk\d3d8.dll") -eq $before) 'other builds: original d3d8.dll backed up'
 & $setup -Action Restore -Target $w -Backup $bk | Out-Null
 Assert ((Hash "$w\d3d8.dll") -eq $before) 'other builds: restore put the original d3d8.dll back'
+} else { "SKIP: alternate wrapper builds require -OtherStack with genuine alternate DLLs" }
 $n = Fixture 'no nvidia' -NoNvidia
 $refused = $false; try { & $setup -Action Install -Target $n | Out-Null } catch { $refused = $true }
 Assert ($refused -and !(Test-Path "$n\host64\winmm.dll")) 'missing NVIDIA DLLs: refused, no writes'
@@ -375,6 +377,25 @@ function WindowerFixture($n, $profileXml) {
     @{ Windower = $w; Loader = $b; Settings = (Join-Path $w 'settings.xml') }
 }
 function WindowerXml($p) { [xml]((Get-Content -Raw $p) -replace '^\uFEFF?<\?xml[^>]*\?>', '') }
+$ver=AshitaRoot 'versioned loader' 'xiloader-3.0.0.exe'
+Assert (((& $setup -Action Check -Target $ver) -join ' ') -match 'launcher root folder') 'Ashita versioned loader safeguard'
+$vc=Fixture 'VanaCore'
+[IO.File]::WriteAllText("$vc\VanaCore.exe",'fixture')
+$vg=Join-Path $root 'Vana Game'
+New-Item -ItemType Directory $vg|Out-Null
+[IO.File]::WriteAllText("$vg\FFXiMain.dll",'fixture')
+$blocked=$false
+try{& $setup -Action Install -Target $vc|Out-Null}catch{$blocked="$_" -match 'VanaCoreRenderer'}
+Assert $blocked 'VanaCore requires explicit DX8'
+& $setup -Action Install -Target $vc -VanaCoreRenderer DX8 -VanaCoreGame $vg|Out-Null
+Assert ((Test-Path "$vc\dxgi.dll") -and (Test-Path "$vg\d3d8.dll") -and (Test-Path "$vg\dgVoodoo.conf")) 'VanaCore split placement'
+$vb=(Get-ChildItem $vc -Directory -Filter 'FFXI-Clarity-backup-*').FullName
+& $setup -Action Restore -Target $vc -Backup $vb|Out-Null
+Assert (!(Test-Path "$vg\d3d8.dll") -and !(Test-Path "$vc\dxgi.dll")) 'VanaCore restore'
+$multi=WindowerFixture 'separate profiles' '<profile name="Main"><width>1920</width><height>1080</height><executable>{LOADER}</executable></profile><profile name="Alt"><width>1280</width><height>720</height><executable>{LOADER}</executable></profile>'
+$altBefore=(WindowerXml $multi.Settings).SelectSingleNode('/settings/profile[@name="Alt"]').OuterXml
+& $setup -Action Install -Target $multi.Loader -OffProfile Alt|Out-Null
+Assert ((WindowerXml $multi.Settings).SelectSingleNode('/settings/profile[@name="Alt"]').OuterXml -eq $altBefore) 'Windower leaves alt settings intact'
 $wf = WindowerFixture 'windower basic' "  <profile name=`"`">`r`n    <width>2560</width>`r`n    <height>1440</height>`r`n    <args>--server 127.0.0.1 --user u --pass p</args>`r`n    <executable>{LOADER}</executable>`r`n  </profile>`r`n  <profile name=`"retail`">`r`n    <width>1920</width>`r`n    <height>1080</height>`r`n  </profile>`r`n"
 $chk = (& $setup -Action Check -Target $wf.Loader) -join "`n"
 Assert ($chk -match 'Windower profile \(default\): 2560x1440, 3D drawn at 4096x2304; Install sets supersampling=1.6, bumpmapping=true' -and $chk -notmatch 'retail') 'windower: found from the parent folder, only the profile starting this loader'
@@ -459,15 +480,17 @@ try {
     $global:ClarityFakePolDir = $null
     Assert (((& $setup -Action Check -Target $rp.Pol) -join "`n") -match 'Retail PlayOnline: FFXI loads Direct3D 8 from') 'retail: sibling FINAL FANTASY XI folder found without the registry'
     $global:ClarityFakePolDir = $rp.Pol
+    if ($OtherStack) {
     # Another dgVoodoo build in the game folder is replaced with a backup, and Restore puts it back
     $rd = RetailFixture 'retail other dgvoodoo'; $global:ClarityFakePolDir = $rd.Pol; $global:ClarityFakeGameDir = $rd.Game
-    [IO.File]::WriteAllBytes("$($rd.Game)\d3d8.dll", [IO.File]::ReadAllBytes((Join-Path $Package 'payload\d3d8.dll')) + [byte[]](1,2,3)); $before = Hash "$($rd.Game)\d3d8.dll"
+    Copy-Item -LiteralPath "$OtherStack\d3d8.dll" -Destination "$($rd.Game)\d3d8.dll"; $before = Hash "$($rd.Game)\d3d8.dll"
     Assert (((& $setup -Action Check -Target $rd.Pol) -join "`n") -match 'd3d8.dll in .*FINAL FANTASY XI is dgVoodoo .*Install replaces it') 'retail: other dgVoodoo in the game folder announced'
     & $setup -Action Install -Target $rd.Pol | Out-Null
     $bk = (Get-ChildItem $rd.Pol -Directory -Filter 'FFXI-Clarity-backup-*').FullName
     Assert ((Hash "$bk\game\d3d8.dll") -eq $before) 'retail: game-folder d3d8.dll backed up under game\'
     & $setup -Action Restore -Target $rd.Pol -Backup $bk | Out-Null
     Assert ((Hash "$($rd.Game)\d3d8.dll") -eq $before) 'retail: restore puts the game-folder d3d8.dll back'
+    } else { "SKIP: retail alternate wrapper requires -OtherStack" }
     # Refusals, no writes: dgVoodoo's DirectDraw beside pol.exe; another wrapper in the game folder
     $rw2 = RetailFixture 'retail ddraw'; $global:ClarityFakePolDir = $rw2.Pol; $global:ClarityFakeGameDir = $rw2.Game
     Copy-Item (Join-Path $Package 'payload\d3d8.dll') "$($rw2.Pol)\DDraw.dll"; Copy-Item (Join-Path $Package 'payload\d3d8.dll') "$($rw2.Pol)\D3DImm.dll"

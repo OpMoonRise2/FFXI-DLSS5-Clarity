@@ -1,0 +1,317 @@
+diff --git a/OptiScaler/shaders/dlssnr/ClarityFocus.h b/OptiScaler/shaders/dlssnr/ClarityFocus.h
+new file mode 100644
+index 00000000..3c5b1fef
+--- /dev/null
++++ b/OptiScaler/shaders/dlssnr/ClarityFocus.h
+@@ -0,0 +1,46 @@
++#pragma once
++#include <windows.h>
++#include <shellapi.h>
++#include <cwchar>
++
++namespace ClarityFocus
++{
++inline DWORD Owner(const wchar_t* arg)
++{
++    if (!arg || !*arg) return 0;
++    DWORD id = 0;
++    for (; *arg; ++arg)
++    {
++        if (*arg < L'0' || *arg > L'9') return 0;
++        DWORD digit = *arg - L'0';
++        if (id > (MAXDWORD - digit) / 10) return 0;
++        id = id * 10 + digit;
++    }
++    return id;
++}
++
++inline bool Accept(DWORD foreground, DWORD host, DWORD owner)
++{
++    return foreground && (foreground == host || foreground == owner);
++}
++
++inline bool Active()
++{
++    static const DWORD owner = []() -> DWORD {
++        wchar_t path[32768] {};
++        const auto length = GetModuleFileNameW(nullptr, path, 32768);
++        if (!length || length >= 32768) return 0;
++        const auto name = wcsrchr(path, L'\\');
++        if (_wcsicmp(name ? name + 1 : path, L"dlss5-feed-host64.exe")) return 0;
++        int count = 0;
++        auto args = CommandLineToArgvW(GetCommandLineW(), &count);
++        if (!args) return 0;
++        const DWORD id = count == 2 ? Owner(args[1]) : 0;
++        LocalFree(args);
++        return id;
++    }();
++    DWORD foreground = 0;
++    GetWindowThreadProcessId(GetForegroundWindow(), &foreground);
++    return Accept(foreground, GetCurrentProcessId(), owner);
++}
++}
+diff --git a/OptiScaler/shaders/dlssnr/DlssNr_Dx12.cpp b/OptiScaler/shaders/dlssnr/DlssNr_Dx12.cpp
+index 52e8bd50..46bb6503 100644
+--- a/OptiScaler/shaders/dlssnr/DlssNr_Dx12.cpp
++++ b/OptiScaler/shaders/dlssnr/DlssNr_Dx12.cpp
+@@ -1,6 +1,8 @@
+ #include "pch.h"
+ 
+ #include <set>
++#include <wrl/client.h>
++#include <dxgi1_4.h>
+ 
+ #include <dlssnr/DlssNr.h>
+ 
+@@ -10,6 +12,8 @@
+ #include <dlssnr/DlssNr_ExposureScan.h>
+ 
+ #include "DlssNr_Dx12.h"
++#include "NrScratch.h"
++#include "ClarityFocus.h"
+ 
+ #include <Config.h>
+ #include <State.h>
+@@ -1703,37 +1707,40 @@ void DlssNr_Dx12::Dispatch(ID3D12GraphicsCommandList* cmdList, ID3D12Resource* c
+         }
+     }
+ 
+-    if (g_nr.output == nullptr)
++    if (requestedPasses > 1 && cfg.DlssNrUseProxy.value_or_default())
+     {
+-        g_nr.output = CreateScratch(device, desc.Format, workWidth, workHeight);
+-        g_nr.colorCopy = CreateScratch(device, desc.Format, width, height);
+-        g_nr.hdrCopy = CreateScratch(device, desc.Format, width, height);
+-        g_nr.workWidth = workWidth;
+-        g_nr.workHeight = workHeight;
++        g_nr.failed = true;
++        g_nr.reason = "multi-pass needs the forwarder path (UseProxy=false)";
++        LOG_ERROR("DLSS-NR: {}", g_nr.reason);
++        device->Release();
++        return;
+     }
+ 
+-    if (reduced && g_nr.colorSmall == nullptr)
+-        g_nr.colorSmall = CreateScratch(device, desc.Format, workWidth, workHeight);
+-
+-    if (requestedPasses > 1 && g_nr.passInput == nullptr)
+-        g_nr.passInput = CreateScratch(device, desc.Format, workWidth, workHeight);
+-
+-    if (requestedPasses > 1 && (g_nr.passInput == nullptr || cfg.DlssNrUseProxy.value_or_default()))
++    if (!EnsureNrScratch(g_nr, width, height, workWidth, workHeight, requestedPasses > 1,
++                         workScale > 1.0f, [&](unsigned w, unsigned h) {
++                             return CreateScratch(device, desc.Format, w, h);
++                         }))
+     {
+         g_nr.failed = true;
+-        g_nr.reason = "multi-pass needs scratch memory and the forwarder path (UseProxy=false)";
+-        LOG_ERROR("DLSS-NR: {}", g_nr.reason);
++        g_nr.reason = "scratch texture allocation failed";
++        LOG_ERROR("DLSS-NR: {} at {}x{}, working {}x{}", g_nr.reason, width, height, workWidth, workHeight);
+         device->Release();
+         return;
+     }
+-
+-    // The down-leg target is native (the answer is brought back to frame size before the resolve).
+-    if (workScale > 1.0f && g_nr.outputNative == nullptr)
+-        g_nr.outputNative = CreateScratch(device, desc.Format, width, height);
++    g_nr.workWidth = workWidth;
++    g_nr.workHeight = workHeight;
+ 
+     if (g_nr.meter == nullptr)
+     {
+         g_nr.meter = CreateScratch(device, DXGI_FORMAT_R32_FLOAT, kDlssNrMeterGrid, kDlssNrMeterGrid);
++        if (!g_nr.meter)
++        {
++            g_nr.failed = true;
++            g_nr.reason = "white point meter allocation failed";
++            LOG_ERROR("DLSS-NR: {}", g_nr.reason);
++            device->Release();
++            return;
++        }
+ 
+         D3D12_HEAP_PROPERTIES readback {};
+         readback.Type = D3D12_HEAP_TYPE_READBACK;
+@@ -1767,6 +1774,35 @@ void DlssNr_Dx12::Dispatch(ID3D12GraphicsCommandList* cmdList, ID3D12Resource* c
+     if (g_nr.feature == nullptr && g_nr.output != nullptr && g_nr.colorCopy != nullptr &&
+         g_nr.hdrCopy != nullptr)
+     {
++        // Query the adapter that owns this command list, once per feature build.
++        // Never start another neural allocation when already over the local budget.
++        MEMORYSTATUSEX mem = {};
++        mem.dwLength = sizeof(mem);
++        if (GlobalMemoryStatusEx(&mem))
++            LOG_INFO("DLSS-NR before create: available physical {} MiB, available commit {} MiB",
++                     mem.ullAvailPhys >> 20, mem.ullAvailPageFile >> 20);
++        Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
++        Microsoft::WRL::ComPtr<IDXGIAdapter3> adapter;
++        DXGI_QUERY_VIDEO_MEMORY_INFO vram = {};
++        if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf()))) &&
++            SUCCEEDED(factory->EnumAdapterByLuid(device->GetAdapterLuid(), IID_PPV_ARGS(adapter.GetAddressOf()))) &&
++            SUCCEEDED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &vram)))
++        {
++            LOG_INFO("DLSS-NR before create: local usage {} MiB, budget {} MiB",
++                     vram.CurrentUsage >> 20, vram.Budget >> 20);
++            if (vram.Budget && vram.CurrentUsage >= vram.Budget)
++            {
++                g_nr.failed = true;
++                g_nr.reason = "local GPU memory budget exhausted before model creation";
++                LOG_ERROR("DLSS-NR: {}", g_nr.reason);
++                device->Release();
++                return;
++            }
++        }
++        else
++            LOG_WARN("DLSS-NR: no DXGI local memory budget available");
++
++        LOG_INFO("DLSS-NR: starting model initialization at {}x{}", workWidth, workHeight);
+         auto snippet = Util::FindFilePath(g_dllDir, "nvngx_dlssnr.dll");
+ 
+         if (!snippet.has_value())
+@@ -2562,12 +2598,14 @@ namespace
+ void PollPassHotkeys()
+ {
+     auto down = [](int vk) { return (OptiInput::o_GetAsyncKeyState(vk) & 0x8000) != 0; };
++    // Track edges in the background too, so switching focus with held keys does not trigger a change.
++    const bool active = ClarityFocus::Active();
+     static bool wasF1 = false, wasF2 = false;
+     const bool mods = down(VK_CONTROL) && down(VK_SHIFT) && !down(VK_MENU);
+     const bool f1 = mods && down(VK_F1);
+     const bool f2 = mods && down(VK_F2);
+     auto* cfg = Config::Instance();
+-    if ((f1 && !wasF1) || (f2 && !wasF2))
++    if (active && ((f1 && !wasF1) || (f2 && !wasF2)))
+     {
+         const uint32_t passes = f1 ? 1u : 2u;
+         if (cfg->DlssNrPasses.value_or_default() != passes)
+@@ -2586,7 +2624,7 @@ void PollPassHotkeys()
+     for (int i = 0; i < 4; ++i)
+     {
+         const bool now = mods && down(styleKeys[i]);
+-        if (now && !wasStyle[i])
++        if (active && now && !wasStyle[i])
+         {
+             if (i == 0)
+             {
+diff --git a/OptiScaler/shaders/dlssnr/NrScratch.h b/OptiScaler/shaders/dlssnr/NrScratch.h
+new file mode 100644
+index 00000000..f1b421af
+--- /dev/null
++++ b/OptiScaler/shaders/dlssnr/NrScratch.h
+@@ -0,0 +1,36 @@
++#pragma once
++
++// Publish new textures only after the whole set succeeds. Existing textures
++// may still be referenced by submitted GPU work and must survive a failed retry.
++template <class State, class Allocate>
++bool EnsureNrScratch(State& s, unsigned w, unsigned h, unsigned ww, unsigned wh,
++                     bool multi, bool downscale, Allocate allocate)
++{
++    using Ptr = decltype(s.output);
++    struct Request { Ptr* slot; unsigned width, height; bool needed; Ptr pending = nullptr; };
++    Request batch[] = {
++        { &s.output, ww, wh, true },
++        { &s.colorCopy, w, h, true },
++        { &s.hdrCopy, w, h, true },
++        { &s.colorSmall, ww, wh, ww != w || wh != h },
++        { &s.passInput, ww, wh, multi },
++        { &s.outputNative, w, h, downscale },
++    };
++    for (auto& r : batch)
++    {
++        if (!r.needed || *r.slot)
++            continue;
++        r.pending = allocate(r.width, r.height);
++        if (!r.pending)
++        {
++            for (auto& pending : batch)
++                if (pending.pending)
++                    pending.pending->Release();
++            return false;
++        }
++    }
++    for (auto& r : batch)
++        if (r.pending)
++            *r.slot = r.pending;
++    return true;
++}
+diff --git a/tests/ClarityFocus.cpp b/tests/ClarityFocus.cpp
+new file mode 100644
+index 00000000..80a22c88
+--- /dev/null
++++ b/tests/ClarityFocus.cpp
+@@ -0,0 +1,19 @@
++#include <initializer_list>
++#include "../OptiScaler/shaders/dlssnr/ClarityFocus.h"
++#include <cassert>
++#include <cstdio>
++int main() {
++    using namespace ClarityFocus;
++    assert(Owner(L"18076")==18076);
++    for(auto invalid : {L"",L"0",L"-1",L"12abc",L"4294967296",L" 12"}) assert(!Owner(invalid));
++    DWORD games[]={18076,12708,27852}, hosts[]={10560,13216,34188};
++    for(int i=0;i<3;++i){
++        for(int j=0;j<3;++j){
++            assert(Accept(games[j],hosts[i],games[i])==(i==j));
++            assert(Accept(hosts[j],hosts[i],games[i])==(i==j));
++        }
++        assert(!Accept(0,hosts[i],games[i]));
++        assert(!Accept(777,hosts[i],games[i]));
++    }
++    puts("PASS: owner parsing and 24 foreground routing cases");
++}
+diff --git a/tests/NrScratch.cpp b/tests/NrScratch.cpp
+new file mode 100644
+index 00000000..eae03471
+--- /dev/null
++++ b/tests/NrScratch.cpp
+@@ -0,0 +1,49 @@
++#include "../OptiScaler/shaders/dlssnr/NrScratch.h"
++#include <cassert>
++#include <cstdio>
++int live, calls, fail;
++struct Texture {
++    unsigned w,h;
++    void Release() { --live; delete this; }
++};
++Texture* alloc(unsigned w, unsigned h) {
++    if (++calls == fail) return nullptr;
++    ++live;
++    return new Texture{w,h};
++}
++struct Mock {
++    Texture *output{}, *colorCopy{}, *hdrCopy{}, *colorSmall{}, *passInput{}, *outputNative{};
++    ~Mock() {
++        Texture* a[]={output,colorCopy,hdrCopy,colorSmall,passInput,outputNative};
++        for(auto p:a) if(p) p->Release();
++    }
++};
++int main(){
++    for(int n=1;n<=6;++n){
++        Mock s;
++        calls=0; fail=n;
++        assert(!EnsureNrScratch(s,100,50,200,100,true,true,alloc));
++        assert(!live && !s.output && !s.hdrCopy && !s.colorSmall && !s.colorCopy && !s.passInput && !s.outputNative);
++        fail=0; calls=0;
++        assert(EnsureNrScratch(s,100,50,200,100,true,true,alloc));
++        assert(live==6 && s.output->w==200 && s.hdrCopy->w==100);
++        for(int i=0;i<1000;++i) assert(EnsureNrScratch(s,100,50,200,100,true,true,alloc));
++        assert(calls==6);
++    }
++    {
++        Mock s;
++        assert(EnsureNrScratch(s,100,50,100,50,false,false,alloc));
++        assert(live==3);
++        auto old=s.output;
++        fail=calls+1;
++        assert(!EnsureNrScratch(s,100,50,100,50,true,false,alloc));
++        assert(live==3 && old==s.output && !s.passInput);
++    }
++    {
++        Mock s;
++        assert(EnsureNrScratch(s,2560,1440,1280,720,false,false,alloc));
++        assert(live==4 && s.colorSmall->w==1280 && s.colorCopy->h==1440);
++    }
++    assert(!live);
++    puts("PASS: 6 allocation failures, retries, 6000 reuse calls, live upgrade failure, reduced scale");
++}

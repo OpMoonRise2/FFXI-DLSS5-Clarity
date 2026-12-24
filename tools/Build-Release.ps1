@@ -49,6 +49,7 @@ foreach ($f in 'd3d8.dll','dxgi.dll','dlss5-feed.addon32','ReshadeEffectShaderTo
 }
 foreach ($f in 'host64\winmm.dll','host64\nvngx.dll_dlssnr.dll') { Put (Join-Path $StackDir $f) "payload\$f" }
 
+foreach ($f in 'ReShade.ini','Off.ini') { Put (Join-Path $repo "installer\off\$f") "payload\Clarity-off\$f" }
 # Tested configuration, written by Setup.ps1 only where the user has none (outside payload\ on purpose)
 foreach ($f in 'OptiScaler.ini','host64-ReShade.ini','dlss5-feed.cfg') { Put (Join-Path $repo "defaults\$f") "defaults\$f" }
 

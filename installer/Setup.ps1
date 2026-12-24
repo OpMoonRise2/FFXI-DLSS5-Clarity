@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6)
+param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile=@(), [string]$VanaCoreGame, [ValidateSet("DX8")][string]$VanaCoreRenderer)
 $ErrorActionPreference='Stop'
 if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent($PSScriptRoot).FullName }
 function Hash([string]$p) { $s=[IO.File]::OpenRead($p); $h=[Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($h.ComputeHash($s))).Replace('-','') } finally { $s.Dispose(); $h.Dispose() } }
@@ -96,9 +96,14 @@ if(!$hasLoader -and ($horizonLauncher -or $squirrel)){
 # Refused only on strong evidence: no game loader in the target itself, and one in the target's own bootloader\ folder.
 # Nothing is redirected or moved: the message names the folder to extract into.
 $gameLoaders=@('pol.exe','xiloader.exe','horizon-loader.exe','phoenix-loader.exe')
+function GameLoadersIn($folder){
+    Get-ChildItem -LiteralPath $folder -Filter '*.exe' -File | Where-Object {
+        $_.Name -in $gameLoaders -or $_.Name -match '^xiloader-\d+(?:\.\d+){1,3}\.exe$'
+    } | ForEach-Object Name
+}
 $nestedBoot=Join-Path $root 'bootloader'
-if(!@($gameLoaders | Where-Object {Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf}).Count -and (Test-Path -LiteralPath $nestedBoot -PathType Container)){
-    $nestedLoaders=@($gameLoaders | Where-Object {Test-Path -LiteralPath (Join-Path $nestedBoot $_) -PathType Leaf})
+if(!@(GameLoadersIn $root).Count -and (Test-Path -LiteralPath $nestedBoot -PathType Container)){
+    $nestedLoaders=@(GameLoadersIn $nestedBoot)
     if($nestedLoaders.Count){$problems.Add("This is the Ashita / launcher root folder, not the game's bootloader folder: $root. The game starts from $nestedBoot\ (it holds $($nestedLoaders -join ', ')), so nothing installed here would reach the game. Extract the FFXI-DLSS5-Clarity-$($manifest.Version) folder inside $nestedBoot\ and run Check.cmd and Install.cmd from there.")}
 }
 # DLSS needs an NVIDIA RTX card (tensor cores): GTX, MX, AMD and Intel cards cannot run it, and users without one
@@ -246,6 +251,7 @@ function WindowerExe([string]$exe,[string]$winDir){
 }
 if(!$Windower){$up=Split-Path $root -Parent;if($up -and (Test-Path -LiteralPath (Join-Path $up 'Windower.exe')) -and (Test-Path -LiteralPath (Join-Path $up 'settings.xml'))){$Windower=$up}}
 if($Windower -and !(Test-Path -LiteralPath $Windower -PathType Container)){$problems.Add("-Windower `"$Windower`" is not a folder. Pass the folder that holds Windower.exe and settings.xml (for example -Windower `"D:\Games\Windower4`").");$Windower=$null}
+if($OffProfile.Count -and !$Windower){throw "OffProfile requires Windower."}
 if($Windower){
     $winDir=(Resolve-Path -LiteralPath $Windower).Path;$winSettings=Join-Path $winDir 'settings.xml'
     if(!(Test-Path -LiteralPath (Join-Path $winDir 'Windower.exe'))){$problems.Add("No Windower.exe in $winDir. Pass the Windower 4 folder itself with -Windower.")}
@@ -260,6 +266,12 @@ if($Windower){
                 $full=WindowerExe $exe $winDir;$started+=$full
                 if($full.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase)){$winProfiles+=$node}
             }
+            foreach($off in $OffProfile){
+                $matching=@($winProfiles | Where-Object {$_.GetAttribute('name') -eq $off})
+                if(!$off.Trim() -or $matching.Count -ne 1){throw "Expected one matching Windower profile for '$off'."}
+                $winProfiles=@($winProfiles | Where-Object {$_.GetAttribute('name') -ne $off})
+            }
+            if(!$winProfiles.Count -and $OffProfile.Count){throw "Keep at least one active Windower profile."}
             if(!$winProfiles.Count){$problems.Add("No Windower profile in $winSettings starts a game from $root (they start: $(($started | Select-Object -Unique) -join ', ')). Install into the folder your profile starts: on retail the PlayOnline folder that holds pol.exe, on a private server the folder holding its loader (or set the profile's executable to the loader in this folder, for example $(Join-Path $root 'xiloader.exe'), in the Windower launcher). Then run Check.cmd again.")}
             else{
                 # The launcher's last start left the window size in the registry; used when the profile has none.
@@ -296,7 +308,17 @@ if($Windower){
 # add-ons, the Shader Toggler does not unregister and pol.exe crashes in ntdll.dll. That wrapper is refused, and
 # so are other graphics wrappers in the game folder.
 $retail=$null
-if(Test-Path -LiteralPath (Join-Path $root 'pol.exe')){
+$isVana=Test-Path -LiteralPath (Join-Path $root 'VanaCore.exe') -PathType Leaf
+if($isVana -or $VanaCoreGame -or $VanaCoreRenderer){
+    if(!$isVana -or !$VanaCoreGame -or $VanaCoreRenderer -ne 'DX8' -or $Windower){
+        throw 'Select DX8 in VanaCore and specify -VanaCoreRenderer DX8 -VanaCoreGame with the FINAL FANTASY XI folder. Do not combine with Windower.'
+    }
+    $game=(Resolve-Path -LiteralPath $VanaCoreGame).ProviderPath
+    if($game.TrimEnd('\') -eq $root.TrimEnd('\') -or !(Test-Path -LiteralPath (Join-Path $game 'FFXiMain.dll') -PathType Leaf)){throw 'Choose the separate game folder containing FFXiMain.dll.'}
+    foreach($file in 'd3d8.dll','dgVoodoo.conf'){[void](SafePath $game $file)}
+    $retail=@{Game=$game}
+}
+elseif(Test-Path -LiteralPath (Join-Path $root 'pol.exe')){
     $game=$null;$fromReg=$false
     foreach($k in 'PlayOnlineUS','PlayOnlineEU','PlayOnline'){
         $f=Get-ItemProperty -Path "HKLM:\SOFTWARE\WOW6432Node\$k\InstallFolder" -ErrorAction SilentlyContinue
