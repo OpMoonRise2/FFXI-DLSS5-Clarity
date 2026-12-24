@@ -594,9 +594,16 @@ Assert ($chk -match 'VanaCore: FFXI loads Direct3D 8 from .*Game\\FINAL FANTASY 
 Assert ((Hash "$($vc.Game)\d3d8.dll") -eq $pd3d8 -and (Get-Content -Raw "$($vc.Game)\dgVoodoo.conf") -match 'OutputAPI=d3d11_fl11_0' -and (Test-Path "$($vc.Dir)\dxgi.dll") -and !(Test-Path "$($vc.Game)\dxgi.dll")) 'vanacore: dgVoodoo in the game folder, ReShade beside VanaCore.exe'
 Assert ((Get-Content -Raw "$($vc.Dir)\ReShade.ini") -match 'FilterResolutionWidth=3072') 'vanacore: depth filter follows the profile'
 Assert (!(Get-ChildItem $vc.Game -Filter 'FFXI-Clarity-write-test-*')) 'vanacore: write test leaves nothing behind'
+Assert ($chk -match 'Install adds that line to vanacore\.aaaa\.ini') 'vanacore: check says the profile gets d3d8.ignore=0'
+function TestIni($f,$s,$k){$in=$false;foreach($line in [IO.File]::ReadAllLines($f)){if($line -match '^\s*\[([^\]]+)\]'){$in=$Matches[1] -eq $s;continue};if($in -and $line -match ('^\s*'+[regex]::Escape($k)+'\s*=\s*(.*)$')){return $Matches[1].Trim()}}}
+$vb2 = [IO.File]::ReadAllBytes($vc.Ini)
+Assert ((TestIni $vc.Ini 'graphics' 'd3d8.ignore') -eq '0' -and $vb2[0] -eq 0xFF -and $vb2[1] -eq 0xFE -and (TestIni $vc.Ini 'graphics' 'renderer') -eq 'd3d8') 'vanacore: install adds d3d8.ignore=0 under [graphics] and keeps the UTF-16 encoding'
+Assert (((& $setup -Action Check -Target $vc.Dir -VanaCoreIni $vc.Ini) -join "`n") -notmatch 'Install adds that line') 'vanacore: a profile that already has d3d8.ignore=0 is left alone'
+Add-Content -LiteralPath $vc.Ini -Value "[launcher]`r`nrewritten=1" -Encoding Unicode
 $bk = (Get-ChildItem $vc.Dir -Directory -Filter 'FFXI-Clarity-backup-*').FullName
 & $setup -Action Restore -Target $vc.Dir -Backup $bk | Out-Null
 Assert (!(Test-Path "$($vc.Game)\d3d8.dll") -and !(Test-Path "$($vc.Dir)\dxgi.dll") -and (Test-Path "$($vc.Game)\FFXiMain.dll")) 'vanacore: restore takes everything out again'
+Assert ($null -eq (TestIni $vc.Ini 'graphics' 'd3d8.ignore') -and (TestIni $vc.Ini 'launcher' 'rewritten') -eq '1' -and (TestIni $vc.Ini 'graphics' 'renderer') -eq 'd3d8') 'vanacore: restore takes only the d3d8.ignore line out of a profile the launcher rewrote'
 # VanaCore's own defaults: no background set is 2048x2048, no ffxi= is the install in the registry
 $vr = VanaFixture 'vanacore defaults' @('[client]','attached=0'); $global:ClarityFakePolDir = 'C:\nowhere'; $global:ClarityFakeGameDir = $vr.Game
 $chk = (& $setup -Action Check -Target $vr.Dir) -join "`n"

@@ -183,6 +183,8 @@ Clarity's files are never loaded; `Check.cmd` says so and changes nothing.
 - Turn bump mapping on in your launcher; the effects were set up with it on.
 - **Before you go back to DirectX 12, run `Restore.cmd`.**
 
+VanaCore builds from 24 December 2026 on skip a `d3d8.dll` in the FINAL FANTASY XI folder unless the profile has `d3d8.ignore=0` under `[graphics]`. Install adds that line to the DirectX 8 profile and Restore takes it out again. If Clarity stops loading after your launcher saved the profile, run `Install.cmd` again.
+
 ## Windower 4
 
 Windower 4 works on private servers and on retail. Close the Windower launcher and the game first.

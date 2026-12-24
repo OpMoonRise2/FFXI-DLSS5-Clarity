@@ -20,6 +20,12 @@ function Hash([string]$p) {
     }
 }
 function WriteText($p,$s) { [void][IO.Directory]::CreateDirectory((Split-Path $p -Parent)); [IO.File]::WriteAllText($p,$s,[Text.UTF8Encoding]::new($false)) }
+# Writes text in the encoding the file already has (VanaCore profiles may be UTF-16), UTF-8 without a mark otherwise.
+function WriteTextLike($p,$s) {
+    $enc=[Text.UTF8Encoding]::new($false)
+    if(Test-Path -LiteralPath $p){$b=[IO.File]::ReadAllBytes($p);if($b.Length -ge 2 -and $b[0] -eq 0xFF -and $b[1] -eq 0xFE){$enc=[Text.Encoding]::Unicode}elseif($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF){$enc=[Text.UTF8Encoding]::new($true)}}
+    [IO.File]::WriteAllText($p,$s,$enc)
+}
 function ReadText($p) { if(Test-Path -LiteralPath $p){[IO.File]::ReadAllText($p)}else{''} }
 function IsX64($p) {
     $s=[IO.File]::OpenRead($p);$r=[IO.BinaryReader]::new($s)
@@ -76,6 +82,15 @@ if($Action -eq 'Restore'){
     foreach($e in $receipt.Files){$p=SafePath $root $e.Path;$here=Test-Path -LiteralPath $p;if($e.Before){if($here -and (Hash $p) -ne $e.After){$keep=SafePath $retired "changed-settings\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $keep -Parent));Copy-Item -LiteralPath $p -Destination $keep};Copy-Item -LiteralPath (SafePath $Backup $e.Path) -Destination $p -Force}elseif($here){$dest=SafePath $retired $e.Path;[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
     foreach($e in $gameFiles){$p=Join-Path $receipt.Game.Dir $e.Path;if($e.Before){Copy-Item -LiteralPath (SafePath $Backup "game\$($e.Path)") -Destination $p -Force}else{$dest=SafePath $retired "game\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
     Write-Output "Restored original files. Newly added files were retained in $retired"
+    # Only the d3d8.ignore=0 line Install added is taken out of a VanaCore profile; the launcher owns the rest of it.
+    if($receipt.VanaCore){
+        foreach($i in $receipt.VanaCore.Inis){
+            if($i -match '[\\/:]'){throw 'Unexpected VanaCore profile name in receipt.'}
+            $p=Join-Path $receipt.VanaCore.Dir $i;if(!(Test-Path -LiteralPath $p -PathType Leaf)){continue}
+            $old=ReadText $p;$new=[regex]::Replace($old,'(?m)^[ \t]*d3d8\.ignore[ \t]*=[ \t]*0[ \t]*\r?\n?','')
+            if($new -ne $old){WriteTextLike $p $new;Write-Output "VanaCore profile $i`: the d3d8.ignore=0 line Install added was taken out."}
+        }
+    }
     # Windower rewrites settings.xml whenever its launcher saves, so a whole-file hash would block every restore.
     # Only the elements Install set are put back, and only while they still hold the value Install wrote.
     if($receipt.Windower){
@@ -337,7 +352,7 @@ $retail=$null
 # VanaCore on the game's own Direct3D 8 loads FFXiMain.dll by its full path, so it needs the same two files in the
 # FINAL FANTASY XI folder as retail. Its 3D size comes from the profile, not the registry. Install.cmd -VanaCoreIni names the
 # profile (-VanaCoreIni); from Install.cmd every profile whose game starts from this folder is looked at.
-$vana=$false
+$vana=$false;$vanaLoad=@()
 if($VanaCoreIni -or (Test-Path -LiteralPath (Join-Path $root 'VanaCore.exe'))){
     . "$PSScriptRoot\Detection.ps1"
     $vDir=$root;$vInis=@()
@@ -363,6 +378,8 @@ if($VanaCoreIni -or (Test-Path -LiteralPath (Join-Path $root 'VanaCore.exe'))){
         elseif(@($v8 | ForEach-Object {$_.Game.ToLowerInvariant()} | Select-Object -Unique).Count -gt 1){$problems.Add("These VanaCore profiles use different FINAL FANTASY XI folders ($names). Name the one for Clarity, for example Install.cmd -VanaCoreIni `"$($v8[0].Ini)`".")}
         else{
             $retail=@{Game=$v8[0].Game}
+            # VanaCore builds from 2026-12-24 on leave a d3d8.dll in the FINAL FANTASY XI folder out (d3d8.ignore, default 1).
+            $vanaLoad=@($v8 | Where-Object {(Get-VanaCoreSetting $vDir $_.Ini 'graphics' 'd3d8.ignore') -ne '0'} | ForEach-Object Ini)
             if(!$PSBoundParameters.ContainsKey('DepthFilter')){
                 $sizes=@($v8 | ForEach-Object Size | Select-Object -Unique)
                 if($sizes.Count -gt 1){$problems.Add("These VanaCore profiles draw the 3D scene at different sizes ($(($v8 | ForEach-Object {"$($_.Ini): $($_.Size)"}) -join ', ')), and Clarity can match only one. Give them the same background resolution, or name the one for Clarity, for example Install.cmd -VanaCoreIni `"$($v8[0].Ini)`".")}
@@ -427,6 +444,7 @@ if($win -and $win.Off.Count -and (ReadText (SafePath $root 'ReShade.ini')) -matc
 if($retail){
     if($vana){
         Write-Output 'VanaCore: Clarity works only while the renderer is DirectX 8. Run Restore before you go back to DirectX 12, 11 or 9.'
+    if($vanaLoad.Count){Write-Output "VanaCore: newer VanaCore builds skip a d3d8.dll in the FINAL FANTASY XI folder unless the profile has d3d8.ignore=0 under [graphics]. Install adds that line to $($vanaLoad -join ', ') (backed up; Restore.cmd takes it out again). If Clarity stops loading after your launcher saved the profile, run Install.cmd again."}
         if(@($v8 | Where-Object {(Get-VanaCoreSetting $vDir $_.Ini 'ffxi' 'bump_mapping') -ne '1' -and (Get-VanaCoreSetting $vDir $_.Ini 'ffxi.registry' '0017') -ne '1'}).Count){Write-Output 'VanaCore: turn bump mapping on in your launcher. The effects were set up with it on.'}
     }
     Write-Output "$(if($vana){'VanaCore'}else{'Retail PlayOnline'}): FFXI loads Direct3D 8 from $($retail.Game). Install also puts dgVoodoo's d3d8.dll and dgVoodoo.conf there (backed up; Restore.cmd takes them out again)."
@@ -615,7 +633,14 @@ if($win -and @($win.Profiles | Where-Object {$_.Set.Count}).Count){
     Copy-Item -LiteralPath $win.Settings -Destination (Join-Path $backupDir 'windower-settings.xml')
     $winRecord=[pscustomobject]@{Settings=$win.Settings;Profiles=@($win.Profiles | Where-Object {$_.Set.Count} | ForEach-Object {[pscustomobject]@{Name=$_.Name;Set=@($_.Set | ForEach-Object {[pscustomobject]$_})}})}
 }
+# VanaCore profiles are rewritten by the launcher, so only the one line is recorded; the whole file is kept in the backup.
+$vanaRecord=$null
+if($vanaLoad.Count){
+    foreach($i in $vanaLoad){$p=Join-Path $vDir $i;if(Test-Path -LiteralPath $p){Copy-Item -LiteralPath $p -Destination (Join-Path $backupDir "vanacore-profile-$i")}}
+    $vanaRecord=[pscustomobject]@{Dir=$vDir;Inis=@($vanaLoad)}
+}
 try{
+    foreach($i in $vanaLoad){$p=Join-Path $vDir $i;WriteTextLike $p (SetIni (ReadText $p) 'graphics' 'd3d8.ignore' '0')}
     foreach($r in $records){$p=SafePath $root $r.Path;$c=$changes[$r.Path];[void][IO.Directory]::CreateDirectory((Split-Path $p -Parent));if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'}}else{WriteText $p $c.Text};$r.After=Hash $p}
     foreach($r in $gameRecords){$p=Join-Path $retail.Game $r.Path;$c=$gameChanges[$r.Path];if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'}}else{WriteText $p $c.Text};$r.After=Hash $p}
     if($winRecord){
@@ -628,9 +653,11 @@ try{
     foreach($r in $records){$p=SafePath $root $r.Path;if($r.Before){Copy-Item -LiteralPath (SafePath $backupDir $r.Path) -Destination $p -Force}elseif(Test-Path -LiteralPath $p){$dest=SafePath $failedFiles $r.Path;[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
     foreach($r in $gameRecords){$p=Join-Path $retail.Game $r.Path;if($r.Before){Copy-Item -LiteralPath (SafePath $backupDir "game\$($r.Path)") -Destination $p -Force}elseif(Test-Path -LiteralPath $p){$dest=SafePath $failedFiles "game\$($r.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
     if($winRecord){Copy-Item -LiteralPath (Join-Path $backupDir 'windower-settings.xml') -Destination $win.Settings -Force}
+    foreach($i in $vanaLoad){$s=Join-Path $backupDir "vanacore-profile-$i";$p=Join-Path $vDir $i;if(Test-Path -LiteralPath $s){Copy-Item -LiteralPath $s -Destination $p -Force}elseif(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force}}
     throw $failure
-}finally{@{Target=$root;Files=@($records.ToArray());Game=$gameRecord;Windower=$winRecord;Version=$manifest.Version} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backupDir 'receipt.json') -Encoding UTF8}
+}finally{@{Target=$root;Files=@($records.ToArray());Game=$gameRecord;Windower=$winRecord;VanaCore=$vanaRecord;Version=$manifest.Version} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backupDir 'receipt.json') -Encoding UTF8}
 if($winRecord){Write-Output "Windower settings.xml updated (supersampling / bump mapping). Do not lower supersampling to 1 in the Windower launcher: that brings the blinking back."}
+if($vanaRecord){Write-Output "VanaCore profile $($vanaLoad -join ', '): d3d8.ignore=0 added under [graphics], so the game loads dgVoodoo's d3d8.dll."}
 Write-Output "Installed. Backup: $backupDir"
 Write-Output 'Select FFXI-Clarity.ini in ReShade for the first check. Existing presets remain available. Run Test.cmd before launching FFXI.'
 ReportLightingPack
