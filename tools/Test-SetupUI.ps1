@@ -55,12 +55,12 @@ try {
     Run-Restore -NoQuestion
     Assert ($status.Text -eq 'Restore stopped' -and (Test-Path "$game\dxgi.dll")) 'Undo that is refused says that nothing was changed'
     # The window stays on the screen when it grows, and the Read me button hands Notepad one quoted path.
-    $wa = [Windows.Forms.Screen]::FromControl($form).WorkingArea; $form.Top = $wa.Bottom - 200; Fit-Screen
+    $wa = [Drawing.Rectangle]::new(0, 0, 1920, 1040); $form.Top = $wa.Bottom - 200; Fit-Screen $wa
     Assert ($form.Bottom -le $wa.Bottom -and $form.Top -ge $wa.Top) 'the grown window is moved back onto the screen'
-    if (!$form.AutoScroll) {
-        Fit-Screen ([Drawing.Rectangle]::new(0, 0, 1024, 728))
-        Assert ($form.AutoScroll -and $form.Height -eq 728 -and $form.Top -ge 0 -and $form.DisplayRectangle.Height -ge 748) 'on a short screen the window gets the height that fits and scrolls to its buttons'
-    }
+    $short = [Drawing.Rectangle]::new(0, 0, 1024, 720); Fit-Screen $short
+    Assert ($form.AutoScroll -and $form.Height -eq 720 -and $form.Top -ge 0 -and $form.DisplayRectangle.Height -ge 748) 'on a short screen the window gets the height that fits and scrolls to its buttons'
+    $form.ClientSize = $large; Fit-Screen $short; $wide = $form.Width; $form.ClientSize = $large; Fit-Screen $short
+    Assert ($form.Height -eq 720 -and $form.Width -eq $wide) 'on a short screen it keeps that size when another choice is made'
     $src = Get-Content -Raw "$pkg\ClaritySetup.ps1"
     Assert ($src.Contains('-ArgumentList "`"$(Join-Path') -and !$src.Contains('`\"') -and $src.Contains('Add_Shown({$form.WindowState=')) 'Read me passes one quoted path; the window is restored when shown'
     $form.Dispose()
