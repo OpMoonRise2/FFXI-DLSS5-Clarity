@@ -1,0 +1,49 @@
+# Tests for installer\ClaritySetup.ps1: the window is built but never shown (-TestOnly), then driven through its own
+# functions against throwaway folders. Nothing is installed anywhere real.
+param([Parameter(Mandatory)][string]$Package, [Parameter(Mandatory)][string]$NvidiaDir)
+$ErrorActionPreference = 'Stop'
+function Assert($c, $m) { if (!$c) { throw "FAIL: $m" }; "PASS: $m" }
+$root = Join-Path ([IO.Path]::GetTempPath()) ('fcu-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+try {
+    # A game folder with the package inside it, the way a player extracts it.
+    $game = Join-Path $root 'Ashita\bootloader'; [void][IO.Directory]::CreateDirectory("$game\host64")
+    [IO.File]::WriteAllText("$game\xiloader.exe", 'x'); [IO.File]::WriteAllText("$root\Ashita\Ashita-cli.exe", 'x')
+    Copy-Item "$NvidiaDir\*.dll" "$game\host64"
+    [void][IO.Directory]::CreateDirectory("$root\Ashita\config\boot")
+    [IO.File]::WriteAllLines("$root\Ashita\config\boot\main.ini", @('[ashita.boot]', 'file = .\bootloader\xiloader.exe', 'command = --server x'))
+    [IO.File]::WriteAllLines("$root\Ashita\config\boot\example.ini", @('[ashita.boot]', 'file = .\bootloader\xiloader.exe'))
+    [IO.File]::WriteAllLines("$root\Ashita\config\boot\gone.ini", @('[ashita.boot]', 'file = .\nowhere\loader.exe'))
+    $pkg = Join-Path $game (Split-Path $Package -Leaf); Copy-Item $Package $pkg -Recurse
+    . "$pkg\ClaritySetup.ps1" -TestOnly
+    Assert ($form -and $form.Controls.Count -gt 12 -and $banner.Controls.Count -eq 4) 'window builds with its banner artwork'
+    Assert ((Find-Above 'Ashita-cli.exe') -eq "$root\Ashita") 'Ashita is found above the package folder'
+    $ap = @(Get-AshitaProfiles "$root\Ashita")
+    Assert ($ap.Count -eq 1 -and $ap[0].Name -eq 'main' -and $ap[0].Folder -eq $game) 'Ashita profiles: the working one, not example, not one whose loader is missing'
+    Choose 'Ashita'
+    Assert ($script:target -eq $game -and $folderBox.Text -eq $game -and $form.ClientSize.Height -gt 700) 'choosing Ashita selects the game folder and opens the details'
+    Assert ((Get-SetupArgs) -join '|' -eq "-Target|$game") 'Ashita: only the target is passed to Setup.ps1'
+    # Windower beside it: main + two alts on the same loader, one profile on another game.
+    $w = Join-Path $root 'Windower'; [void][IO.Directory]::CreateDirectory("$w\other"); [IO.File]::WriteAllText("$w\Windower.exe", 'x'); [IO.File]::WriteAllText("$w\other\loader.exe", 'x')
+    [IO.File]::WriteAllText("$w\settings.xml", "<?xml version=`"1.1`" encoding=`"utf-8`"?><settings><profile name=`"Main`"><executable>$game\xiloader.exe</executable></profile><profile name=`"Alt One`"><executable>$game\xiloader.exe</executable></profile><profile name=`"Else`"><executable>other\loader.exe</executable></profile><profile name=`"Broken`"><executable>C:\nowhere\x.exe</executable></profile></settings>")
+    $wp = @(Get-WindowerProfiles $w)
+    Assert ($wp.Count -eq 3 -and $wp[2].Folder -eq "$w\other" -and ($wp | ForEach-Object Name) -notcontains 'Broken') 'Windower profiles: game folder per profile, XML 1.1 header accepted, a missing loader left out'
+    $script:kind = 'Windower'; $script:winDir = $w; $script:profiles = $wp
+    Fill-Choice 'Main account (Clarity on)' @($wp | ForEach-Object { Show-Name $_.Name }) $null; Sync-Windower
+    Assert ($script:target -eq $game -and $off.Items.Count -eq 1 -and $off.Items[0] -eq 'Alt One') 'Windower: only profiles on the same game are offered as alts'
+    $off.SetItemChecked(0, $true)
+    Assert ((Get-SetupArgs) -join '|' -eq "-Target|$game|-Windower|$w|-OffProfile|Alt One") 'Windower: target, Windower folder and the ticked alt are passed'
+    # A real Check and Install through the window's own runner (the GPU check is skipped: fixtures have no card).
+    $script:kind = 'Ashita'; $script:extra = @('-SkipGpuCheck'); $off.Items.Clear()
+    $r = Invoke-Setup 'Check' (Get-SetupArgs)
+    Assert (!$r.Failed -and ($r.Lines -match '^File prerequisites passed')) 'Check runs through the window and passes on the fixture'
+    $r = Invoke-Setup 'Install' (Get-SetupArgs)
+    Assert (($r.Lines -match '^Installed\. Backup: ') -and (Test-Path "$game\dxgi.dll")) 'Install runs through the window'
+    $r = Invoke-Setup 'Check' @('-Target', "$root\nowhere")
+    Assert ($r.Failed -and $r.Lines.Count -ge 1 -and !($r.Lines -match '^\s*\+ ')) 'a failure comes back as its message, without PowerShell position lines'
+    $b = @(Get-ChildItem $game -Directory -Filter 'FFXI-Clarity-backup-*')[0].FullName
+    $r = Invoke-Setup 'Restore' @('-Target', $game, '-Backup', $b)
+    Assert (($r.Lines -match '^Restored original files') -and !(Test-Path "$game\dxgi.dll")) 'Restore runs through the window'
+    Assert (!(Get-ChildItem ([Environment]::GetFolderPath('DesktopDirectory')) -Filter '*Clarity*.lnk' -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -gt (Get-Date).AddMinutes(-5) -and $_.Name -notlike 'Clarity test*' })) 'no desktop shortcut is created'
+    $form.Dispose()
+    'All setup window tests passed.'
+} finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }

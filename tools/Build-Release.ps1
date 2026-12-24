@@ -36,7 +36,7 @@ function Put($from, $rel) {
 }
 
 # Installer, docs, licences, presets
-foreach ($f in 'Setup.ps1','Detection.ps1','Install.cmd','Check.cmd','Restore.cmd','Test.cmd','CollectLogs.ps1','CollectLogs.cmd') { Put (Join-Path $repo "installer\$f") $f }
+foreach ($f in 'Setup.ps1','Detection.ps1','ClaritySetup.ps1','Clarity Setup.cmd','Artwork\Clarity.ico','Artwork\Clarity.png','Artwork\Elvaan.png','Artwork\Tarutaru.png','Artwork\Hume.png','Install.cmd','Check.cmd','Restore.cmd','Test.cmd','CollectLogs.ps1','CollectLogs.cmd') { Put (Join-Path $repo "installer\$f") $f }
 foreach ($f in 'README.md','DISCLAIMER.md','CREDITS.md','LIGHTING-EXTRAS.md','LICENSE') { Put (Join-Path $repo $f) $f }
 Get-ChildItem (Join-Path $repo 'licenses') -File | ForEach-Object { Put $_.FullName "licenses\$($_.Name)" }
 Put (Join-Path $repo 'presets\FFXI-Clarity.ini') 'payload\FFXI-Clarity.ini'

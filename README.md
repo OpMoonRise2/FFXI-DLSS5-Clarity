@@ -100,6 +100,11 @@ dgVoodoo's licence only allows shipping it with a mod for a particular game. For
 2. Put the two NVIDIA DLLs in its `Dependencies\` folder. You can skip this if your `bootloader\host64\` already
    has them; a file you put in `Dependencies\` replaces a different one in `host64\` (backed up).
 3. Run `Check.cmd`, then `Install.cmd`. Every file it replaces is backed up; `Restore.cmd` undoes it.
+   **Prefer clicking?** Double-click `Clarity Setup.cmd` instead: a window asks how you start the game
+   (Retail, Ashita, Windower or VanaCore), finds the game folder and runs the same Check, Install, graphics card
+   test and Restore, showing every line they print. It is a plain script (`ClaritySetup.ps1`), not a program:
+   it installs nothing by itself, makes no desktop shortcuts and downloads nothing. A minimised console sits
+   in the taskbar while the window is open.
 4. Run `Test.cmd` once; expect `300/300 evaluates succeeded`. (Double-clicking `host64\dlss5-feed-host64.exe`
    only shows "nothing to run here": the helper is started by the game.)
 5. Launch FFXI. A second window, "DLSS 5 Feed host", opens beside the game. See [Shortcuts](#shortcuts) for
@@ -117,9 +122,9 @@ Where you press a key matters: the game window and the "DLSS 5 Feed host" helper
 | **F6** or **Insert** | the helper window (Alt+Tab to it, or Ctrl+F9 first) | Opens **OptiScaler**, where the DLSS and neural settings are (DLSS-NR section). Press **Save INI** there or changes are lost on exit. F6 is set in `host64\OptiScaler.ini` (`ShortcutKey = 0x75`) for keyboards without Insert; Insert always works too |
 | **Home** | the helper window | Opens the helper's own ReShade overlay (DLSS 5 Feed host settings) |
 | **F5** (fresh install) or your own ReShade key | the game | Opens the game's ReShade overlay: effects, preset and the DLSS 5 Feed effect. An existing `ReShade.ini` keeps its key (often **Home**) |
-| **Ctrl+Shift+F1 / F2** | the game (works anywhere) | 1 or 2 neural passes |
-| **Ctrl+Shift+F3** | the game (works anywhere) | Neural pass off, DLAA stays on (for comparisons) |
-| **Ctrl+Shift+F4 / F5 / F6** | the game (works anywhere) | Neural pass on with style Default / Natural / Cinematic |
+| **Ctrl+Shift+F1 / F2** | the game or the helper window, while it is the active window | 1 or 2 neural passes |
+| **Ctrl+Shift+F3** | the game or the helper window, while it is the active window | Neural pass off, DLAA stays on (for comparisons) |
+| **Ctrl+Shift+F4 / F5 / F6** | the game or the helper window, while it is the active window | Neural pass on with style Default / Natural / Cinematic |
 
 The Ctrl+Shift keys are not saved: the next start uses `host64\OptiScaler.ini` again. To start with 2 neural
 passes every time, set them in OptiScaler's DLSS-NR section and press **Save INI**, or, with the game closed, set
