@@ -76,6 +76,11 @@ dgVoodoo's licence only allows shipping it with a mod for a particular game. For
       (see the [DLSS5-Feeder README](https://github.com/jlrouzies-fr/DLSS5-Feeder)). The tested copy has SHA-256
       `8270B350CD82DE5CE89806872CDD6B6A9249B80836B91BBEB3573470744CC206`.
     - **RTX 50:** NVIDIA's original signed build works, and so does the modified one.
+    - **Also reported working** by a player in Japan with 1.3.2 and 1.3.3 (their graphics card was not stated, and
+      these two were not tested here): 310.8.0 with SHA-256
+      `E67DEE209320CDAFE0E93E45675D7AA34323A53ACC57A72B2E40A181581C989A`, and 310.9.16 with SHA-256
+      `CDFA6C1EC784867182164C7836F324F087B5C9F374D0C9FE46F54999FEABF3ED`. Check.cmd calls any copy other than the
+      tested one "not the tested build"; that is a note, not a refusal.
 
     NVIDIA's original build creates the neural feature on RTX 50 cards only. On an RTX 20/30/40 card it fails
     without any visible error and you get DLAA alone. `Check.cmd` refuses that combination and says what to do;
