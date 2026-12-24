@@ -2,7 +2,7 @@
 # -OldD3d8: dgVoodoo 2.87.2's D3D8.dll (shipped by 1.2.x) for the upgrade case; skipped when not given.
 param([Parameter(Mandatory)][string]$Package, [Parameter(Mandatory)][string]$NvidiaDir, [string]$OldD3d8)
 $ErrorActionPreference = 'Stop'
-$root = Join-Path ([IO.Path]::GetTempPath()) ('ffxi-clarity-test-' + [guid]::NewGuid().ToString('N'))
+$root = Join-Path ([IO.Path]::GetTempPath()) ('fct-' + [guid]::NewGuid().ToString('N').Substring(0, 8))   # short: fixtures nest deep and plain Windows stops at 260 characters
 function Assert($c, $m) { if (!$c) { throw "FAIL: $m" }; "PASS: $m" }
 function Hash($p) { (Get-FileHash -LiteralPath $p).Hash }
 function Get-Process { param($Name, $ErrorAction) @() }   # fixtures only: ignore any running game
