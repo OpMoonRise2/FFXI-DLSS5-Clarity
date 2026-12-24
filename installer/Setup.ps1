@@ -24,21 +24,46 @@ function Hash([string]$p) {
     }
 }
 function WriteText($p,$s) { [void][IO.Directory]::CreateDirectory((Split-Path $p -Parent)); [IO.File]::WriteAllText($p,$s,[Text.UTF8Encoding]::new($false)) }
+# Puts a file in place so that an interruption leaves either the old file or the new one, never half of one.
+function PutBytes([string]$p, [byte[]]$bytes) {
+    $tmp = "$p.clarity-tmp"; [IO.File]::WriteAllBytes($tmp, $bytes)
+    if (Test-Path -LiteralPath $p -PathType Leaf) {
+        try { [IO.File]::Replace($tmp, $p, $null) } catch { Copy-Item -LiteralPath $tmp -Destination $p -Force; Remove-Item -LiteralPath $tmp -Force }
+    } else { Move-Item -LiteralPath $tmp -Destination $p }
+}
+function PutFile([string]$src, [string]$p) { PutBytes $p ([IO.File]::ReadAllBytes($src)) }
 # A VanaCore profile belongs to its launcher and can be in any encoding (UTF-8, UTF-16, Shift-JIS, ANSI). Only ASCII is
-# ever added to it, so it is read in a way that gives every byte back unchanged: UTF-16 by its byte-order mark,
-# everything else one byte per character.
+# ever added to it, so it is read in a way that gives every byte back unchanged: UTF-16 by its byte-order mark (or,
+# without one, by the zero bytes of its first characters), everything else one byte per character.
 function ReadIniBytes([string]$p) {
     $b = [IO.File]::ReadAllBytes($p); $skip = 0; $enc = [Text.Encoding]::GetEncoding(28591)
     if ($b.Length -ge 2 -and $b[0] -eq 0xFF -and $b[1] -eq 0xFE) { $enc = [Text.Encoding]::Unicode; $skip = 2 }
     elseif ($b.Length -ge 2 -and $b[0] -eq 0xFE -and $b[1] -eq 0xFF) { $enc = [Text.Encoding]::BigEndianUnicode; $skip = 2 }
     elseif ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) { $skip = 3 }
+    elseif ($b.Length -ge 4 -and $b[0] -ne 0 -and $b[1] -eq 0 -and $b[2] -ne 0 -and $b[3] -eq 0) { $enc = [Text.Encoding]::Unicode }
+    elseif ($b.Length -ge 4 -and $b[0] -eq 0 -and $b[1] -ne 0 -and $b[2] -eq 0 -and $b[3] -ne 0) { $enc = [Text.Encoding]::BigEndianUnicode }
+    $len = $b.Length - $skip; $odd = 0; if ($enc.GetByteCount('a') -eq 2 -and ($len % 2)) { $odd = 1 }   # a stray last byte is carried as it is
     $head = [byte[]]::new($skip); [Array]::Copy($b, $head, $skip)
-    @{ Text = $enc.GetString($b, $skip, $b.Length - $skip); Enc = $enc; Head = $head }
+    $tail = [byte[]]::new($odd); if ($odd) { $tail[0] = $b[$b.Length - 1] }
+    @{ Text = $enc.GetString($b, $skip, $len - $odd); Enc = $enc; Head = $head; Tail = $tail }
 }
 function WriteIniBytes([string]$p, $f, [string]$text) {
-    $body = $f.Enc.GetBytes($text); $all = [byte[]]::new($f.Head.Length + $body.Length)
+    $body = $f.Enc.GetBytes($text); $all = [byte[]]::new($f.Head.Length + $body.Length + $f.Tail.Length)
     [Array]::Copy($f.Head, $all, $f.Head.Length); [Array]::Copy($body, 0, $all, $f.Head.Length, $body.Length)
-    [IO.File]::WriteAllBytes($p, $all)
+    [Array]::Copy($f.Tail, 0, $all, $f.Head.Length + $body.Length, $f.Tail.Length)
+    PutBytes $p $all
+}
+# The lines of an ini text, each with its own line end, and where [graphics] and its d3d8.ignore line are.
+# -Zero: only a d3d8.ignore line that reads 0 counts (the one Install wrote).
+function FindVanaIgnore([string]$t, [switch]$Zero) {
+    $lines = [Collections.Generic.List[string]]::new(); $lines.AddRange([string[]][regex]::Split($t, '(?<=\n)'))
+    $in = $false; $head = -1; $key = -1
+    for ($k = 0; $k -lt $lines.Count; $k++) {
+        $c = $lines[$k].TrimEnd("`r", "`n")
+        if ($c -match '^\s*\[([^\]]+)\]') { $in = $Matches[1].Trim() -eq 'graphics'; if ($in -and $head -lt 0) { $head = $k }; continue }
+        if ($in -and $key -lt 0 -and $c -match $(if ($Zero) { '^\s*d3d8\.ignore\s*=\s*0\s*$' } else { '^\s*d3d8\.ignore\s*=' })) { $key = $k; $head = $k; while ($lines[$head].TrimEnd("`r", "`n") -notmatch '^\s*\[') { $head-- } }
+    }
+    @{ Lines = $lines; Head = $head; Key = $key }
 }
 # Makes [graphics] d3d8.ignore read 0 and says how, so Restore can put back exactly what was there:
 # 'value' (a line that said something else; Was holds it), 'line' (added under the existing section),
@@ -47,13 +72,7 @@ function Set-VanaIgnore([string]$p) {
     if (!(Test-Path -LiteralPath $p)) { [IO.File]::WriteAllBytes($p, [Text.Encoding]::ASCII.GetBytes("[graphics]`r`nd3d8.ignore=0`r`n")); return @{ Mode = 'file' } }
     $f = ReadIniBytes $p; $t = $f.Text
     $nl = $(if ($t.Contains("`r`n")) { "`r`n" } elseif ($t.Contains("`n")) { "`n" } else { "`r`n" })
-    $lines = [Collections.Generic.List[string]]::new(); $lines.AddRange([string[]][regex]::Split($t, '(?<=\n)'))
-    $in = $false; $head = -1; $key = -1
-    for ($k = 0; $k -lt $lines.Count; $k++) {
-        $c = $lines[$k].TrimEnd("`r", "`n")
-        if ($c -match '^\s*\[([^\]]+)\]') { $in = $Matches[1].Trim() -eq 'graphics'; if ($in -and $head -lt 0) { $head = $k }; continue }
-        if ($in -and $key -lt 0 -and $c -match '^\s*d3d8\.ignore\s*=') { $key = $k }
-    }
+    $at = FindVanaIgnore $t; $lines = $at.Lines; $key = $at.Key; $head = $at.Head
     if ($key -ge 0) {
         $c = $lines[$key].TrimEnd("`r", "`n"); $end = $lines[$key].Substring($c.Length)
         $lines[$key] = 'd3d8.ignore=0' + $end; $rec = @{ Mode = 'value'; Was = $c }
@@ -67,24 +86,26 @@ function Set-VanaIgnore([string]$p) {
     }
     WriteIniBytes $p $f ([string]::Concat($lines)); $rec
 }
-# Takes back what Set-VanaIgnore did, as far as the profile still shows it. Returns $true when something was changed.
-function Undo-VanaIgnore([string]$p, $rec) {
-    $mode = "$($rec.Mode)"; if (!$mode) { $mode = 'line' }   # receipts of the first 1.3.9 builds hold the bare file name
-    $ours = '[ \t]*d3d8\.ignore[ \t]*=[ \t]*0[ \t]*'
-    if ($mode -eq 'file') {
-        $b = [IO.File]::ReadAllBytes($p)
-        if ([Text.Encoding]::ASCII.GetString($b) -eq "[graphics]`r`nd3d8.ignore=0`r`n") { Remove-Item -LiteralPath $p -Force; return $true }
-        $mode = 'section'
+# Takes back what Set-VanaIgnore did. A profile nobody touched since Install gets its saved copy back, byte for byte.
+# One the launcher rewrote keeps its text: only the d3d8.ignore=0 line under [graphics] is taken out (or given its
+# earlier value back). Returns $true when something was changed.
+function Undo-VanaIgnore([string]$p, $rec, [string]$saved) {
+    $mode = "$($rec.Mode)"; $was = "$($rec.Was)"; $after = "$($rec.After)"; $hasCopy = Test-Path -LiteralPath $saved -PathType Leaf
+    if ($after -and (Hash $p) -eq $after) {
+        if ($hasCopy) { PutFile $saved $p; return $true }
+        if ($mode -eq 'file') { Remove-Item -LiteralPath $p -Force; return $true }
     }
-    $f = ReadIniBytes $p; $t = $f.Text; $new = $t
-    if ($mode -eq 'value') { $was = "$($rec.Was)"; $new = ([regex]"(?m)^$ours(?=\r?$)").Replace($t, { param($m) $was }, 1) }
+    # A receipt without the details (first 1.3.9 test builds): read from the saved copy what the line said before.
+    if (!$mode) { $mode = 'line'; if ($hasCopy) { $o = FindVanaIgnore (ReadIniBytes $saved).Text; if ($o.Key -ge 0) { $mode = 'value'; $was = $o.Lines[$o.Key].TrimEnd("`r", "`n") } elseif ($o.Head -lt 0) { $mode = 'section' } } }
+    $f = ReadIniBytes $p; $at = FindVanaIgnore $f.Text -Zero; $lines = $at.Lines; $key = $at.Key
+    if ($key -lt 0) { return $false }
+    if ($mode -eq 'value' -and $was) { $c = $lines[$key].TrimEnd("`r", "`n"); $lines[$key] = $was + $lines[$key].Substring($c.Length) }
     else {
-        if ($mode -eq 'section') { $new = ([regex]"(?<=^|\n)\[graphics\]\r?\n$ours\r?\n\z").Replace($t, '', 1) }
-        if ($new -eq $t) { $new = ([regex]"(?m)^$ours\r?\n").Replace($t, '', 1) }
-        if ($new -eq $t) { $new = ([regex]"\r?\n$ours\z").Replace($t, '', 1) }
+        $lines.RemoveAt($key)
+        # A section Install added and that holds nothing else goes too, when it is the last thing in the file.
+        if ($mode -in 'section', 'file' -and $at.Head -eq $lines.Count - 1 -and $lines[$at.Head].TrimEnd("`r", "`n") -match '^\s*\[graphics\]\s*$') { $lines.RemoveAt($at.Head) }
     }
-    if ($new -eq $t) { return $false }
-    WriteIniBytes $p $f $new; $true
+    WriteIniBytes $p $f ([string]::Concat($lines)); $true
 }
 function ReadText($p) { if(Test-Path -LiteralPath $p){[IO.File]::ReadAllText($p)}else{''} }
 function IsX64($p) {
@@ -145,17 +166,17 @@ if($Action -eq 'Restore'){
     foreach($e in $receipt.Files){$p=SafePath $root $e.Path;if(Test-Path -LiteralPath $p -PathType Container){throw "A folder is in the place of a file; restore stopped without writes: $($e.Path)"};if((RestoreState $p $e) -eq 'changed' -and $e.Path -notmatch $ownSettings){throw "Changed since installation; restore stopped without writes: $($e.Path)"};if($e.Before -and (Hash (SafePath $Backup $e.Path)) -ne $e.Before){throw 'Backup hash mismatch.'}}
     # Retail game-folder files: plain names only, checked like the rest before anything is written.
     $gameFiles=@();if($receipt.Game){$gameFiles=@($receipt.Game.Files)}
-    foreach($e in $gameFiles){if($e.Path -match '[\\/:]'){throw 'Unexpected game-folder path in receipt.'};$p=Join-Path $receipt.Game.Dir $e.Path;if((RestoreState $p $e) -eq 'changed' -and $e.Path -ne 'dgVoodoo.conf'){throw "Changed since installation; restore stopped without writes: $p"};if($e.Before -and (Hash (SafePath $Backup "game\$($e.Path)")) -ne $e.Before){throw 'Backup hash mismatch.'}}
+    foreach($e in $gameFiles){if($e.Path -match '[\\/:]'){throw 'Unexpected game-folder path in receipt.'};$p=Join-Path $receipt.Game.Dir $e.Path;if(Test-Path -LiteralPath $p -PathType Container){throw "A folder is in the place of a file; restore stopped without writes: $p"};if((RestoreState $p $e) -eq 'changed' -and $e.Path -ne 'dgVoodoo.conf'){throw "Changed since installation; restore stopped without writes: $p"};if($e.Before -and (Hash (SafePath $Backup "game\$($e.Path)")) -ne $e.Before){throw 'Backup hash mismatch.'}}
     $retired=Join-Path $root ('FFXI-Clarity-removed-'+[guid]::NewGuid().ToString('N'))
-    foreach($e in $receipt.Files){$p=SafePath $root $e.Path;if((RestoreState $p $e) -eq 'done'){continue};$here=Test-Path -LiteralPath $p;if($e.Before){if($here -and (Hash $p) -ne $e.After){$keep=SafePath $retired "changed-settings\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $keep -Parent));Copy-Item -LiteralPath $p -Destination $keep};Copy-Item -LiteralPath (SafePath $Backup $e.Path) -Destination $p -Force}elseif($here){$dest=SafePath $retired $e.Path;[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
-    foreach($e in $gameFiles){$p=Join-Path $receipt.Game.Dir $e.Path;$state=RestoreState $p $e;if($state -eq 'done'){continue};if($state -eq 'changed'){$keep=SafePath $retired "changed-settings\game\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $keep -Parent));Copy-Item -LiteralPath $p -Destination $keep};if($e.Before){Copy-Item -LiteralPath (SafePath $Backup "game\$($e.Path)") -Destination $p -Force}elseif(Test-Path -LiteralPath $p){$dest=SafePath $retired "game\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
+    foreach($e in $receipt.Files){$p=SafePath $root $e.Path;if((RestoreState $p $e) -eq 'done'){continue};$here=Test-Path -LiteralPath $p;if($e.Before){if($here -and (Hash $p) -ne $e.After){$keep=SafePath $retired "changed-settings\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $keep -Parent));Copy-Item -LiteralPath $p -Destination $keep};PutFile (SafePath $Backup $e.Path) $p}elseif($here){$dest=SafePath $retired $e.Path;[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
+    foreach($e in $gameFiles){$p=Join-Path $receipt.Game.Dir $e.Path;$state=RestoreState $p $e;if($state -eq 'done'){continue};if($state -eq 'changed' -and (Test-Path -LiteralPath $p -PathType Leaf)){$keep=SafePath $retired "changed-settings\game\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $keep -Parent));Copy-Item -LiteralPath $p -Destination $keep};if($e.Before){PutFile (SafePath $Backup "game\$($e.Path)") $p}elseif(Test-Path -LiteralPath $p){$dest=SafePath $retired "game\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
     Write-Output "Restored original files. Newly added files were retained in $retired"
     # Only what Install did to a VanaCore profile is taken back; the launcher owns the rest of the file.
     if($receipt.VanaCore){
         foreach($i in $receipt.VanaCore.Inis){
             $n=$(if($i -is [string]){$i}else{"$($i.Name)"});$p=Join-Path $receipt.VanaCore.Dir $n
             if(!(Test-Path -LiteralPath $p -PathType Leaf)){continue}
-            try{if(Undo-VanaIgnore $p $i){Write-Output "VanaCore profile $n`: d3d8.ignore is back as it was before Install."}}
+            try{if(Undo-VanaIgnore $p $i (Join-Path $Backup "vanacore-profile-$n")){Write-Output "VanaCore profile $n`: d3d8.ignore is back as it was before Install."}}
             catch{Write-Output "VanaCore profile $n could not be changed ($($_.Exception.Message)). Everything else was restored. Close whatever has the file open (or clear its read-only mark) and run Restore.cmd again with the same backup."}
         }
     }
@@ -734,7 +755,7 @@ if($vanaLoad.Count){
     $vanaDone=[Collections.Generic.List[object]]::new();$vanaRecord=[pscustomobject]@{Dir=$vDir;Inis=$vanaDone}
 }
 try{
-    foreach($i in $vanaLoad){$did=Set-VanaIgnore (Join-Path $vDir $i);$vanaDone.Add([pscustomobject]@{Name=$i;Mode=$did.Mode;Was=$did.Was})}
+    foreach($i in $vanaLoad){$did=Set-VanaIgnore (Join-Path $vDir $i);$vanaDone.Add([pscustomobject]@{Name=$i;Mode=$did.Mode;Was=$did.Was;After=(Hash (Join-Path $vDir $i))})}
     foreach($r in $records){$p=SafePath $root $r.Path;$c=$changes[$r.Path];[void][IO.Directory]::CreateDirectory((Split-Path $p -Parent));if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'}}else{WriteText $p $c.Text};$r.After=Hash $p}
     foreach($r in $gameRecords){$p=Join-Path $retail.Game $r.Path;$c=$gameChanges[$r.Path];if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'}}else{WriteText $p $c.Text};$r.After=Hash $p}
     if($winRecord){

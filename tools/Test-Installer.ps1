@@ -655,6 +655,8 @@ $cases = @(
     @('graphics last, no line end', [Text.Encoding]::ASCII.GetBytes("[client]`r`nffxi=..\Game\FINAL FANTASY XI`r`n[ffxi]`r`nresolution.background=3072x3072`r`n[graphics]")),
     @('no graphics section', [Text.Encoding]::ASCII.GetBytes("[client]`r`nffxi=..\Game\FINAL FANTASY XI`r`n[ffxi]`r`nresolution.background=3072x3072`r`n")),
     @('header with a comment', [Text.Encoding]::ASCII.GetBytes("[client]`r`nffxi=..\Game\FINAL FANTASY XI`r`n[graphics] ; mine`r`nrenderer=d3d8`r`n[ffxi]`r`nresolution.background=3072x3072`r`n")),
+    @('no graphics, no final line end', [Text.Encoding]::ASCII.GetBytes("[client]`r`nffxi=..\Game\FINAL FANTASY XI`r`n[ffxi]`r`nresolution.background=3072x3072")),
+    @('was set in another section too', [Text.Encoding]::ASCII.GetBytes("[boot]`r`nd3d8.ignore=0`r`n[client]`r`nffxi=..\Game\FINAL FANTASY XI`r`n[graphics]`r`nrenderer=d3d8`r`n[ffxi]`r`nresolution.background=3072x3072`r`n")),
     @('was set to 1', [Text.Encoding]::ASCII.GetBytes("[client]`r`nffxi=..\Game\FINAL FANTASY XI`r`n[graphics]`r`nrenderer=d3d8`r`n  d3d8.ignore = 1   `r`n[ffxi]`r`nresolution.background=3072x3072`r`n"))
 )
 foreach ($case in $cases) {
@@ -662,7 +664,7 @@ foreach ($case in $cases) {
     & $setup -Action Install -Target $f.Dir -VanaCoreIni $f.Ini | Out-Null
     $after = [IO.File]::ReadAllBytes($f.Ini)
     $added = [Text.Encoding]::GetEncoding(28591).GetString($after) -replace "`0", ''
-    $lost = $false; if ($case[0] -notmatch 'utf-16|was set') { $o = [Text.Encoding]::GetEncoding(28591).GetString($case[1]); $lost = ($added -replace 'd3d8\.ignore=0\r?\n?', '' -replace '\[graphics\]\r?\n?', '') -ne ($o -replace '\[graphics\]\r?\n?', '') }
+    $lost = $false; if ($case[0] -notmatch 'utf-16|was set|no graphics, no final') { $o = [Text.Encoding]::GetEncoding(28591).GetString($case[1]); $lost = ($added -replace 'd3d8\.ignore=0\r?\n?', '' -replace '\[graphics\]\r?\n?', '') -ne ($o -replace '\[graphics\]\r?\n?', '') }
     Assert ($added -match '(?m)^d3d8\.ignore=0\r?$' -and @([regex]::Matches($added, '\[graphics\]')).Count -eq 1 -and !$lost -and (Test-Path "$($f.Game)\d3d8.dll")) "vanacore profile ($($case[0])): d3d8.ignore=0 goes in, nothing else changes"
     & $setup -Action Restore -Target $f.Dir -Backup (Get-ChildItem $f.Dir -Directory -Filter 'FFXI-Clarity-backup-*').FullName | Out-Null
     $back = [IO.File]::ReadAllBytes($f.Ini)
@@ -675,6 +677,13 @@ $f = VanaBytes 'vb rewritten' ([Text.Encoding]::ASCII.GetBytes("[client]`r`nffxi
 [IO.File]::WriteAllText($f.Ini, "[graphics]`nd3d8.ignore=0`nrenderer=d3d8`n[client]`nffxi=..\Game\FINAL FANTASY XI`n[ffxi]`nresolution.background=3072x3072`nfps=30`n", [Text.ASCIIEncoding]::new())
 & $setup -Action Restore -Target $f.Dir -Backup (Get-ChildItem $f.Dir -Directory -Filter 'FFXI-Clarity-backup-*').FullName | Out-Null
 Assert ([IO.File]::ReadAllText($f.Ini) -eq "[graphics]`nrenderer=d3d8`n[client]`nffxi=..\Game\FINAL FANTASY XI`n[ffxi]`nresolution.background=3072x3072`nfps=30`n") 'vanacore profile: after the launcher rewrote it, Restore takes out only the d3d8.ignore line'
+# Rewritten by the launcher, with the line elsewhere too and in capitals: only the one under [graphics] is touched.
+$f = VanaBytes 'vb rewritten value' ([Text.Encoding]::ASCII.GetBytes("[client]`r`nffxi=..\Game\FINAL FANTASY XI`r`n[graphics]`r`nrenderer=d3d8`r`nd3d8.ignore=1`r`n[ffxi]`r`nresolution.background=3072x3072`r`n"))
+& $setup -Action Install -Target $f.Dir -VanaCoreIni $f.Ini | Out-Null
+[IO.File]::WriteAllText($f.Ini, "[boot]`nd3d8.ignore=0`n[Graphics]`nrenderer=d3d8`nD3D8.Ignore = 0`n[client]`nffxi=..\Game\FINAL FANTASY XI`n[ffxi]`nresolution.background=3072x3072`n", [Text.ASCIIEncoding]::new())
+& $setup -Action Restore -Target $f.Dir -Backup (Get-ChildItem $f.Dir -Directory -Filter 'FFXI-Clarity-backup-*').FullName | Out-Null
+Assert ([IO.File]::ReadAllText($f.Ini) -ceq "[boot]`nd3d8.ignore=0`n[Graphics]`nrenderer=d3d8`nd3d8.ignore=1`n[client]`nffxi=..\Game\FINAL FANTASY XI`n[ffxi]`nresolution.background=3072x3072`n") 'vanacore profile: after a rewrite, Restore gives the earlier value back under [graphics] and leaves the same key elsewhere alone'
+Assert (!@(Get-ChildItem $f.Dir -Recurse -Filter '*.clarity-tmp').Count) 'vanacore profile: no temporary file is left behind'
 # A game folder the profile names but that is not there must not become the retail install from the registry.
 $f = VanaFixture 'vb gone' ($d8 -replace 'ffxi=.*', 'ffxi=..\Nowhere\FINAL FANTASY XI'); $global:ClarityFakePolDir = 'C:\nowhere'; $global:ClarityFakeGameDir = $f.Game
 Assert (((& $setup -Action Check -Target $f.Dir) -join "`n") -match 'NEEDED: The FINAL FANTASY XI folder') 'vanacore: a named game folder that is missing is refused, not replaced by the registry one'
