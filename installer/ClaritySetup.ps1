@@ -293,4 +293,4 @@ function Run-Restore([switch]$NoQuestion) {
     else{Set-Status 'Restore did not finish' 'Some files may already be back. The reason is in the box below; fix it and press Undo again.'}
 }
 if((Split-Path $PSScriptRoot -Leaf) -like '*-TEST-ONLY'){$form.Text+=' | LOCAL TEST'}
-if(!$TestOnly){$form.Add_Shown({$form.WindowState='Normal';$form.CenterToScreen();$form.Activate()});[void]$form.ShowDialog();$form.Dispose()}
+if(!$TestOnly){$form.Add_Shown({$form.WindowState='Normal';$wa=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea;$form.Location=[Drawing.Point]::new($wa.Left+[int](($wa.Width-$form.Width)/2),$wa.Top+[int](($wa.Height-$form.Height)/2));$form.Activate()});[void]$form.ShowDialog();$form.Dispose()}

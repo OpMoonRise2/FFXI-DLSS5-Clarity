@@ -54,6 +54,29 @@ try {
     $null = Invoke-Setup 'Install' (Get-SetupArgs); Add-Content "$game\dlss5-feed.addon32" 'changed'
     Run-Restore -NoQuestion
     Assert ($status.Text -eq 'Restore stopped' -and (Test-Path "$game\dxgi.dll")) 'Undo that is refused says that nothing was changed'
+    # The real start: Clarity Setup.cmd is run, the window is shown, and its Ashita button is clicked.
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    & "$env:SystemRoot\System32\cmd.exe" /c "`"$pkg\Clarity Setup.cmd`""
+    $ui = $null; $names = @(); $AE = [Windows.Automation.AutomationElement]; $all = [Windows.Automation.Condition]::TrueCondition
+    try {
+        for ($i = 0; $i -lt 60 -and $names -notcontains 'VanaCore' -and $names -notcontains 'Continue'; $i++) {
+            Start-Sleep -Milliseconds 500
+            if (!$ui) { $ui = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*$pkg\ClaritySetup.ps1*" } | Select-Object -First 1 }
+            if ($ui) { $wins = @($AE::RootElement.FindAll('Children', [Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty, [int]$ui.ProcessId))); $names = @($wins | ForEach-Object { $_.FindAll('Descendants', $all) } | ForEach-Object { $_.Current.Name }) }
+        }
+        Start-Sleep -Seconds 1
+        $wins = @($AE::RootElement.FindAll('Children', [Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty, [int]$ui.ProcessId)))
+        $names = @($wins | ForEach-Object { $_.FindAll('Descendants', $all) } | ForEach-Object { $_.Current.Name })
+        $win = $wins | Where-Object { $_.Current.Name -like 'Clarity  |  Final Fantasy XI*' } | Select-Object -First 1
+        Assert ($win -and $names -contains 'Ashita' -and $names -contains 'VanaCore' -and $names -notcontains 'Continue') 'started from Clarity Setup.cmd the window opens with its buttons and no error box'
+        $r = $win.Current.BoundingRectangle; $wa = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        Assert ($r.Width -gt 400 -and $r.Left -ge $wa.Left -and $r.Top -ge $wa.Top -and $r.Right -le $wa.Right) 'the opened window is on the screen, not minimised'
+        $btn = $win.FindFirst('Descendants', [Windows.Automation.PropertyCondition]::new($AE::NameProperty, 'Ashita'))
+        $post = Add-Type -PassThru -Name Post -Namespace ClarityTest -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
+        [void]$post::PostMessage([IntPtr]$btn.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
+        for ($i = 0; $i -lt 60 -and !($names -match '^(Ready to install|Check stopped|\d+ things? to fix first)$'); $i++) { Start-Sleep -Milliseconds 500; $names = @($win.FindAll('Descendants', $all) | ForEach-Object { $_.Current.Name }) }
+        Assert (($names -match '^(Ready to install|Check stopped|\d+ things? to fix first)$') -and $names -notcontains 'Continue') 'a real click on Ashita runs the check and shows its result'
+    } finally { if ($ui) { Stop-Process -Id $ui.ProcessId -Force -ErrorAction SilentlyContinue } }
     # The window stays on the screen when it grows, and the Read me button hands Notepad one quoted path.
     $wa = [Drawing.Rectangle]::new(0, 0, 1920, 1040); $form.Top = $wa.Bottom - 200; Fit-Screen $wa
     Assert ($form.Bottom -le $wa.Bottom -and $form.Top -ge $wa.Top) 'the grown window is moved back onto the screen'
