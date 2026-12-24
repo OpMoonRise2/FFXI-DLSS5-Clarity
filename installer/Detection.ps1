@@ -59,19 +59,10 @@ function Get-VanaCoreRenderer($path,$profile){
     $r=Get-VanaCoreSetting (Split-Path $path) $ini 'graphics' 'renderer'
     if($r){$r.ToLowerInvariant()}else{'d3d8'}
 }
+# The profile inis beside VanaCore.exe (vanacore.<id>.ini from the CatsEyeXI launcher, or your own), else vanacore.ini
+# itself, else an empty name: VanaCore then runs on its defaults.
 function Get-Choices($file){
     $dir=Split-Path $file
-    switch([IO.Path]::GetFileName($file)){
-        'Windower.exe' {
-            $xml=Read-LauncherProfiles $dir
-            foreach($node in $xml.SelectNodes('/settings/profile')){$node.GetAttribute('name')}
-        }
-        'Ashita-cli.exe' {Get-ChildItem -LiteralPath "$dir\config\boot" -File -Filter *.ini | ForEach-Object Name}
-        'VanaCore.exe' {
-            # Profile inis (vanacore.<id>.ini from the CatsEyeXI launcher, or your own), else vanacore.ini itself.
-            $inis=@(Get-ChildItem -LiteralPath $dir -File | Where-Object {$_.Name -match '^vanacore\..+\.ini$' -and $_.Name -ne 'vanacore.example.ini'} | ForEach-Object Name | Sort-Object)
-            if($inis.Count){$inis}elseif([IO.File]::Exists("$dir\vanacore.ini")){'vanacore.ini'}else{''}
-        }
-        default {''}
-    }
+    $inis=@(Get-ChildItem -LiteralPath $dir -File | Where-Object {$_.Name -match '^vanacore\..+\.ini$' -and $_.Name -ne 'vanacore.example.ini'} | ForEach-Object Name | Sort-Object)
+    if($inis.Count){$inis}elseif([IO.File]::Exists("$dir\vanacore.ini")){'vanacore.ini'}else{''}
 }

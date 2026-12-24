@@ -332,7 +332,7 @@ if($Windower){
 if($offNames.Count -and !$Windower){$problems.Add("-OffProfile names Windower profiles, but no Windower folder was found. Pass it too, for example -Windower `"C:\Windower4`" -OffProfile `"$($offNames -join ',')`". With another launcher, start the windows that should run without Clarity through FFXI-Clarity-multibox\Run-ClarityOff.cmd instead (see README.md, Multiboxing).")}
 $retail=$null
 # VanaCore on the game's own Direct3D 8 loads FFXiMain.dll by its full path, so it needs the same two files in the
-# FINAL FANTASY XI folder as retail. Its 3D size comes from the profile, not the registry. Clarity Setup passes the
+# FINAL FANTASY XI folder as retail. Its 3D size comes from the profile, not the registry. Install.cmd -VanaCoreIni names the
 # profile (-VanaCoreIni); from Install.cmd every profile whose game starts from this folder is looked at.
 $vana=$false
 if($VanaCoreIni -or (Test-Path -LiteralPath (Join-Path $root 'VanaCore.exe'))){
@@ -416,6 +416,7 @@ if($win){
         Write-Output "Windower profile $($pr.Label): $($pr.Width)x$($pr.Height), 3D drawn at $($pr.BgW)x$($pr.BgH); $what."
     }
     Write-Output "ReShade.ini depth filter: Install sets $($win.Profiles[0].BgW)x$($win.Profiles[0].BgH) to match the Windower 3D size (-DepthFilter is not used with Windower)."
+    foreach($pr in $win.Profiles){if("$($pr.Name)" -match '[%"^!\r\n]'){Write-Output "Windower profile $($pr.Label): its name has a character a .cmd file cannot carry (percent sign, double quote, caret or exclamation mark), so no key-blocking start script is written for it. Rename the profile in the Windower launcher and run Install.cmd again to get one."}}
     foreach($pr in $win.Profiles){if("$($pr.Name)" -notmatch '[%"^!\r\n]'){Write-Output "Windower keys: start profile $($pr.Label) with FFXI-Clarity-multibox\$(OnLauncherName $pr.Name), which Install writes. It starts Windower with ReShade's keyboard and mouse hooks off, so Windower console text and binds stay out of the game. Started from the Windower launcher instead, Clarity still runs but those keys can reach the game's chat line."}}
     foreach($n in $win.Off){Write-Output "Windower profile '$n': Clarity off. Install writes FFXI-Clarity-multibox\$(OffLauncherName $n); start that profile with it (its settings.xml values are left as they are)."}
 }
@@ -522,6 +523,14 @@ if($win){
 # dismiss it with F5 at all (its ReShade input hooks are off).
 if($rs -notmatch '(?im)^TutorialProgress=4'){$rs=SetIni $rs 'OVERLAY' 'TutorialProgress' '4'}
 $changes['ReShade.ini']=@{Text=$rs}
+# Fills {0} {1} {2} in a launcher template in one pass, so a profile or folder named like a placeholder stays as typed.
+# cmd reads a batch file in the console code page: a path or profile name beyond ASCII gets UTF-8 selected first.
+function Fill-Launcher([string]$template,[string[]]$values){
+    $text=[regex]::Replace($template,'\{([0-2])\}',[Text.RegularExpressions.MatchEvaluator]{param($m) $values[[int]$m.Groups[1].Value]})
+    $text=$text -replace '\r?\n',"`r`n"
+    if($text -match '[^\x00-\x7F]'){$text=$text -replace '^@echo off\r\n',"@echo off`r`nchcp 65001 >nul`r`n"}
+    return ($text + "`r`n")
+}
 function New-OffLauncher([string]$exe,[string]$profile) {
     # Windower requires elevation. Set the per-process overrides only on the far side of UAC.
     if ($exe -match '[%"\r\n]' -or $profile -match '[%"\r\n]') {throw 'Invalid batch launcher path or profile.'}
@@ -539,7 +548,7 @@ if not exist "%~dp0Run-ClarityOff.cmd" exit /b 2
 if not exist "{0}" exit /b 2
 "%~dp0Run-ClarityOff.cmd" "{0}" -p="{1}"
 '@
-    return (($template.Replace('{1}',$profile).Replace('{0}',$exe) -replace '\r?\n',"`r`n") + "`r`n")
+    return (Fill-Launcher $template @($exe,$profile,''))
 }
 
 # Windower main: a plain .cmd that starts the profile with ReShade's keyboard and mouse hooks off (stock ReShade's
@@ -560,7 +569,7 @@ if not exist "{0}" exit /b 2
 set "RESHADE_DISABLE_INPUT_HOOK=1"
 start "" /D "{2}" "{0}" -p="{1}"
 '@
-    return (($template.Replace('{2}',(Split-Path $exe -Parent)).Replace('{1}',$profile).Replace('{0}',$exe) -replace '\r?\n',"`r`n") + "`r`n")
+    return (Fill-Launcher $template @($exe,$profile,(Split-Path $exe -Parent)))
 }
 
 if($win){

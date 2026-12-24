@@ -87,7 +87,7 @@ dgVoodoo's licence only allows shipping it with a mod for a particular game. For
 ## Install
 
 1. Close FFXI. Download the release zip and extract the `FFXI-DLSS5-Clarity-<version>` folder
-   **directly inside** your client's `bootloader` folder, e.g. `Ashita\bootloader\FFXI-DLSS5-Clarity-1.3.4\`.
+   **directly inside** your client's `bootloader` folder, e.g. `Ashita\bootloader\FFXI-DLSS5-Clarity-1.3.9\`.
    On Windower 4 that is the folder your Windower profile starts the game from: the folder holding its loader
    on a private server, or the PlayOnline folder holding `pol.exe` on retail (see [Windower 4](#windower-4)).
    On retail started from PlayOnline or Steam, it is the PlayOnline folder holding `pol.exe` (see
@@ -134,8 +134,8 @@ Retail works when started straight from PlayOnline or Steam (played on Steam ret
 terms for the official servers prohibit third-party tools that modify the client: see the notice at the top.
 
 1. Close FFXI and PlayOnline. Extract the package into the PlayOnline folder that holds `pol.exe`, for example
-   `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.4\` or, on Steam,
-   `...\steamapps\common\FFXINA\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.4\`.
+   `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.9\` or, on Steam,
+   `...\steamapps\common\FFXINA\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.9\`.
 2. Run `Check.cmd`, then `Install.cmd`, as in [Install](#install). It recognises the PlayOnline folder (from
    the registry, or the `FINAL FANTASY XI` folder beside it) and says so.
 
@@ -166,6 +166,23 @@ What is different from a loader install:
 
 Windower on retail: see [Windower 4](#windower-4); the game-folder copy above is made there too.
 
+## VanaCore (DirectX 8)
+
+VanaCore (what the CatsEyeXI launcher starts) works with Clarity **only while its renderer is DirectX 8**
+(`renderer=d3d8` under `[graphics]`, VanaCore's default). On DirectX 12, 11 or 9 VanaCore draws the game itself and
+Clarity's files are never loaded; `Check.cmd` says so and changes nothing.
+
+- Extract the package into the folder that holds `VanaCore.exe`, then run `Check.cmd` and `Install.cmd` as usual.
+- ReShade and `host64\` go beside `VanaCore.exe`. dgVoodoo's `d3d8.dll` and `dgVoodoo.conf` also go into the
+  `FINAL FANTASY XI` folder your profile uses (`ffxi=` under `[client]`, else the install Windows knows about),
+  because the game loads Direct3D 8 from there.
+- The depth filter follows the profile's background resolution (`resolution.background` under `[ffxi]`). It must be a
+  fixed size that differs from the window, for example `4096x4096`; a size that follows the screen is refused.
+- Several profiles in one folder: one on DirectX 12 beside the DirectX 8 one is ignored. Two DirectX 8 profiles
+  with different background sizes need a name: `Install.cmd -VanaCoreIni "vanacore.<id>.ini"`.
+- Turn bump mapping on in your launcher; the effects were set up with it on.
+- **Before you go back to DirectX 12, run `Restore.cmd`.**
+
 ## Windower 4
 
 Windower 4 works on private servers and on retail. Close the Windower launcher and the game first.
@@ -175,7 +192,7 @@ Windower 4 works on private servers and on retail. Close the Windower launcher a
   Windower folder it is found by itself: run `Check.cmd` and `Install.cmd` as usual. Otherwise pass Windower's
   folder: `Install.cmd -Windower "D:\Games\Windower4"`.
 - **Retail:** your profile starts `pol.exe`, so extract the package into the PlayOnline folder that holds it
-  (for example `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.4\`)
+  (for example `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.9\`)
   and pass Windower's folder: `Check.cmd -Windower "C:\Windower4"`, then `Install.cmd -Windower "C:\Windower4"`.
   The installer finds `pol.exe` the way Windower does (beside Windower, then PlayOnline's install folder).
 
@@ -198,6 +215,17 @@ The original `settings.xml` is also kept in the backup folder as `windower-setti
 
 Known limits on Windower, the same as on Ashita: nameplates get the effects (FFXI draws them with the
 world's shaders), and some shadows flicker slightly.
+
+**Keys on Windower.** `Install.cmd` writes `FFXI-Clarity-multibox\Start <profile> - Clarity on.cmd` for each profile
+that runs Clarity. Start your main with it (make your own shortcut to it if you like). It asks for administrator
+rights the way Windower does, then starts that Windower profile with `RESHADE_DISABLE_INPUT_HOOK=1`, a switch built
+into the stock ReShade: ReShade leaves that window's keyboard and mouse alone. Without it, text typed in
+Windower's console can also land in the game's chat line and Windower binds can reach the game (a Ctrl+Space bind
+opening chat): Windower keeps FFXI's own keyboard hook out by checking who calls `SetWindowsHookEx`, ReShade hooks
+that function in front of Windower, and FFXI's hook gets in. Started this way the Ctrl+Shift+F1-F6 keys still work
+(Clarity reads them itself); the in-game ReShade overlay does not take input. To change overlay settings, start
+Windower the usual way once, then go back to the start script. Started from the Windower launcher, Clarity still
+runs; only the key blocking is lost. No modified ReShade and no launcher program is installed for this.
 
 ### Why the background resolution matters
 
@@ -331,7 +359,19 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
 
 ## Changes
 
-- **1.3.4** (installer, launchers, tests and README; same binaries and settings as 1.3.3): **multiboxing.**
+- **1.3.9** Replaces 1.3.4 to 1.3.8. Built on the 1.3.3 installer scripts: no Clarity Setup program, no launcher
+  program, no desktop shortcuts. Install is `Check.cmd`, `Install.cmd`, `Test.cmd` again.
+  - **VanaCore on DirectX 8** (see [VanaCore](#vanacore-directx-8)).
+  - **Windower keys:** `Start <profile> - Clarity on.cmd` keeps Windower console text and binds out of the game with
+    the stock ReShade (see [Windower 4](#windower-4)). The modified Windower ReShade of 1.3.4 and 1.3.5 is gone;
+    Install replaces it with the stock build.
+  - **Multiboxing:** Clarity on the main, off on the alts (`-OffProfile`, `Run-ClarityOff.cmd`); the alt start script
+    now asks for administrator rights first, because Windows drops the off setting at Windower's administrator prompt.
+  - **`host64\winmm.dll` is the 1.3.8 build** (OptiScaler fork commit `afefee69`): scratch textures are freed when a
+    GPU allocation fails, the GPU memory budget is checked before the neural model starts, and Ctrl+Shift+F1-F6 only
+    act on the focused game window or its helper. Every other binary is the 1.3.3 file.
+  - ReShade's first-run tutorial banner is turned off on install.
+- **1.3.4** (withdrawn; its multiboxing is part of 1.3.9): **multiboxing.**
   Requested by a retail multiboxer: Clarity on the main window, off on the alts, from one PlayOnline folder.
   - New `FFXI-Clarity-multibox\Run-ClarityOff.cmd` starts a launcher so the game windows it opens run without
     Clarity (no effects, no add-ons, no helper), through ReShade's `RESHADE_BASE_PATH_OVERRIDE`. Nothing on disk

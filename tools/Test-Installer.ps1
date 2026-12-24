@@ -470,6 +470,7 @@ Assert ($onText.Contains('-Verb RunAs') -and $onText.IndexOf('-Verb RunAs') -lt 
 Assert ($onText.Contains('start "" /D "' + $mb.Windower + '" "' + "$($mb.Windower)\Windower.exe" + '" -p="Main"') -and $onText -notmatch 'RESHADE_BASE_PATH_OVERRIDE') 'windower keys: starts Windower.exe -p="Main" with Clarity on'
 Assert (!(Test-Path -LiteralPath "$($mb.Loader)\FFXI-Clarity-multibox\Start Alts - Clarity on.cmd")) 'windower keys: no on-launcher for an -OffProfile profile'
 Assert (!(Get-ChildItem "$($mb.Loader)" -Recurse -Filter *.exe | Where-Object { $_.Name -match 'Clarity' })) 'no Clarity launcher program is installed'
+Assert ($onText -notmatch 'chcp' -and [Text.Encoding]::UTF8.GetByteCount($onText) -eq $onText.Length) 'windower keys: an ASCII launcher is left without a code page line'
 $off = "$($mb.Loader)\FFXI-Clarity-multibox"
 $runOff = Get-Content -Raw "$off\Run-ClarityOff.cmd"
 Assert ($runOff -match 'set "RESHADE_BASE_PATH_OVERRIDE=%~dp0off"' -and $runOff -match 'RESHADE_DISABLE_NETWORK_HOOK=1' -and $runOff.Contains("`r`n")) 'multibox: Run-ClarityOff.cmd points ReShade at off\ (CRLF)'
