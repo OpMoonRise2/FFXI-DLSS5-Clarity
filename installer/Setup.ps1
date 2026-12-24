@@ -65,12 +65,15 @@ if($Action -eq 'Restore'){
     if(!$Backup){throw 'Specify -Backup with the backup directory printed after installation.'}
     $receipt=Get-Content -Raw -LiteralPath (Join-Path $Backup 'receipt.json') | ConvertFrom-Json
     if($receipt.Target -ne $root){throw 'Backup belongs to another folder.'}
-    foreach($e in $receipt.Files){$p=SafePath $root $e.Path;if(!(Test-Path -LiteralPath $p) -or (Hash $p) -ne $e.After){throw "Changed since installation; restore stopped without writes: $($e.Path)"};if($e.Before -and (Hash (SafePath $Backup $e.Path)) -ne $e.Before){throw 'Backup hash mismatch.'}}
+    # ReShade, OptiScaler and the feeder rewrite their own settings files when the game or Test.cmd runs, so a changed
+    # one is expected: Restore keeps that copy under FFXI-Clarity-removed-*\changed-settings\ and carries on.
+    $ownSettings='^(ReShade\.ini|host64\\ReShade\.ini|host64\\OptiScaler\.ini|dlss5-feed\.cfg|FFXI-Clarity\.ini|ReshadeEffectShaderToggler\.ini)$'
+    foreach($e in $receipt.Files){$p=SafePath $root $e.Path;if((!(Test-Path -LiteralPath $p) -or (Hash $p) -ne $e.After) -and $e.Path -notmatch $ownSettings){throw "Changed since installation; restore stopped without writes: $($e.Path)"};if($e.Before -and (Hash (SafePath $Backup $e.Path)) -ne $e.Before){throw 'Backup hash mismatch.'}}
     # Retail game-folder files: plain names only, checked like the rest before anything is written.
     $gameFiles=@();if($receipt.Game){$gameFiles=@($receipt.Game.Files)}
     foreach($e in $gameFiles){if($e.Path -match '[\\/:]'){throw 'Unexpected game-folder path in receipt.'};$p=Join-Path $receipt.Game.Dir $e.Path;if(!(Test-Path -LiteralPath $p) -or (Hash $p) -ne $e.After){throw "Changed since installation; restore stopped without writes: $p"};if($e.Before -and (Hash (SafePath $Backup "game\$($e.Path)")) -ne $e.Before){throw 'Backup hash mismatch.'}}
     $retired=Join-Path $root ('FFXI-Clarity-removed-'+[guid]::NewGuid().ToString('N'))
-    foreach($e in $receipt.Files){$p=SafePath $root $e.Path;if($e.Before){Copy-Item -LiteralPath (SafePath $Backup $e.Path) -Destination $p -Force}else{$dest=SafePath $retired $e.Path;[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
+    foreach($e in $receipt.Files){$p=SafePath $root $e.Path;$here=Test-Path -LiteralPath $p;if($e.Before){if($here -and (Hash $p) -ne $e.After){$keep=SafePath $retired "changed-settings\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $keep -Parent));Copy-Item -LiteralPath $p -Destination $keep};Copy-Item -LiteralPath (SafePath $Backup $e.Path) -Destination $p -Force}elseif($here){$dest=SafePath $retired $e.Path;[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
     foreach($e in $gameFiles){$p=Join-Path $receipt.Game.Dir $e.Path;if($e.Before){Copy-Item -LiteralPath (SafePath $Backup "game\$($e.Path)") -Destination $p -Force}else{$dest=SafePath $retired "game\$($e.Path)";[void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent));Move-Item -LiteralPath $p -Destination $dest}}
     Write-Output "Restored original files. Newly added files were retained in $retired"
     # Windower rewrites settings.xml whenever its launcher saves, so a whole-file hash would block every restore.

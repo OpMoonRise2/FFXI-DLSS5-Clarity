@@ -621,4 +621,16 @@ $vb = VanaFixture 'vanacore boot' (@('[client]','bootloader=xiloader.exe') + $d8
 & $setup -Action Install -Target $vb.Dir | Out-Null
 Assert ((Hash "$($vb.Game)\d3d8.dll") -eq $pd3d8) 'vanacore: bootloader profile also gets dgVoodoo in the game folder'
 
+# Restore after the programs rewrote their own settings (ReShade does on every run, so does Test.cmd): it goes
+# through, keeps the changed copy, and still refuses a changed program file.
+$rr = Fixture 'restore after play'; [IO.File]::WriteAllText("$rr\ReShade.ini", "[GENERAL]`r`nPresetPath=.\Mine.ini`r`n")
+& $setup -Action Install -Target $rr | Out-Null
+$bk = (Get-ChildItem $rr -Directory -Filter 'FFXI-Clarity-backup-*').FullName
+Add-Content "$rr\ReShade.ini" "`r`n[OVERLAY]`r`nShowClock=1"; Add-Content "$rr\host64\ReShade.ini" "`r`n; rewritten by ReShade"; Add-Content "$rr\host64\OptiScaler.ini" "`r`n; rewritten"
+& $setup -Action Restore -Target $rr -Backup $bk | Out-Null
+Assert ((Get-Content -Raw "$rr\ReShade.ini") -eq "[GENERAL]`r`nPresetPath=.\Mine.ini`r`n" -and !(Test-Path "$rr\host64\winmm.dll") -and !(Test-Path "$rr\dxgi.dll")) 'restore after play: goes through, your original ReShade.ini is back'
+Assert (@(Get-ChildItem $rr -Recurse -Filter ReShade.ini | Where-Object { $_.FullName -match 'changed-settings' -and (Get-Content -Raw $_.FullName) -match 'ShowClock=1' }).Count -eq 1) 'restore after play: the changed ReShade.ini is kept under changed-settings'
+$rq = Fixture 'restore changed program'; & $setup -Action Install -Target $rq | Out-Null; $bk = (Get-ChildItem $rq -Directory -Filter 'FFXI-Clarity-backup-*').FullName
+Add-Content "$rq\FFXI-Clarity-multibox\Run-ClarityOff.cmd" "rem edited"; $refused = $false; try { & $setup -Action Restore -Target $rq -Backup $bk | Out-Null } catch { $refused = "$_" -match 'Changed since installation' }
+Assert ($refused -and (Test-Path "$rq\host64\winmm.dll")) 'restore: a changed program file still stops it before any write'
 'All installer tests passed.'
