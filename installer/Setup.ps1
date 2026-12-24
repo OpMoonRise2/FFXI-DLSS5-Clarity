@@ -1,24 +1,8 @@
 [CmdletBinding()]
-param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile, [string]$LocalRuntimeFolder, [hashtable]$GuidedFiles, [AllowEmptyString()][string]$MainProfile, [string]$VanaCoreIni, [switch]$DesktopShortcuts)
+param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6)
 $ErrorActionPreference='Stop'
 if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent($PSScriptRoot).FullName }
-function Hash([string]$p) {
-    try {
-        $stream=[IO.File]::OpenRead($p)
-        try {
-            $sha=[Security.Cryptography.SHA256]::Create()
-            try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
-            finally { $sha.Dispose() }
-        } finally { $stream.Dispose() }
-    } catch {
-        $code=$_.Exception.GetBaseException().HResult -band 65535
-        if($code -in 225,226){
-            throw "Windows security blocked or removed '$p'. Stop installation and review Windows Security > Protection history. Leave protection enabled and do not restore the file."
-        }
-        if($code -in 2,3){throw "Missing file '$p'. Check Protection history before downloading a replacement from the official release page."}
-        throw
-    }
-}
+function Hash([string]$p) { $s=[IO.File]::OpenRead($p); $h=[Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($h.ComputeHash($s))).Replace('-','') } finally { $s.Dispose(); $h.Dispose() } }
 function WriteText($p,$s) { [void][IO.Directory]::CreateDirectory((Split-Path $p -Parent)); [IO.File]::WriteAllText($p,$s,[Text.UTF8Encoding]::new($false)) }
 function ReadText($p) { if(Test-Path -LiteralPath $p){[IO.File]::ReadAllText($p)}else{''} }
 function IsX64($p) {
@@ -45,7 +29,7 @@ function SafePath($base,$relative) {
 $root=(Resolve-Path -LiteralPath $Target).Path
 $manifest=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'manifest.json') | ConvertFrom-Json
 foreach($entry in $manifest.Files.PSObject.Properties){if((Hash (SafePath $PSScriptRoot $entry.Name)) -ne $entry.Value){throw "Package is damaged: $($entry.Name)"}}
-if($Action -ne 'Check' -and @(Get-Process pol,xiloader,phoenix-loader,dlss5-feed-host64,Windower,VanaCore -ErrorAction SilentlyContinue).Count){throw 'Close all FFXI / PlayOnline / VanaCore sessions, the Windower launcher and feeder hosts first.'}
+if($Action -ne 'Check' -and @(Get-Process pol,xiloader,phoenix-loader,dlss5-feed-host64,Windower -ErrorAction SilentlyContinue).Count){throw 'Close all FFXI / PlayOnline sessions, the Windower launcher and feeder hosts first.'}
 # Windower's settings.xml may carry an XML 1.1 declaration, which .NET's XmlDocument refuses; it is parsed as 1.0
 # and written back with its own declaration. Windower reads either.
 function ReadWindowerXml([string]$p){
@@ -149,36 +133,12 @@ if(Test-Path -LiteralPath $existingFeed){
     # includes ambiguous (X3067 'PostProcessVS', 'SRGBToLin'), and the older copy fails to compile on every start.
     $oldVort=Test-Path -LiteralPath (SafePath $root 'reshade-shaders\Shaders\vort_Motion.fx')
 }
-if($null -ne $GuidedFiles){
-    . "$PSScriptRoot\Runtime.ps1"
-    $spec=Get-RuntimeSpec $gpus
-}
 $runtime=@{};$runtimeNotes=[Collections.Generic.List[string]]::new()
 # The neural forwarder ships in payload (GPL, the tested 2026-09-20 build; see tools\known-good.json); NVIDIA's two runtimes are user-supplied.
 # A file in Dependencies\ is the one the user just supplied, so it replaces a different copy in host64\ (backed up).
 # Before 1.2.5 host64\ always won, and a corrected DLL put in Dependencies\ was silently ignored.
 foreach($name in @('nvngx_dlss.dll','nvngx_dlssnr.dll')){
     $installed=SafePath $root ('host64\'+$name);$supplied=Join-Path $PSScriptRoot ('Dependencies\'+$name)
-    if($null -ne $GuidedFiles){
-        # GUI checks only explicit selections and this profile's existing files.
-        $candidate=if($GuidedFiles.ContainsKey($name)){$GuidedFiles[$name]}else{$installed}
-        if(![IO.File]::Exists($candidate) -or [IO.Path]::GetFileName($candidate) -ne $name -or (Hash $candidate) -notin $spec.Hashes[$name]){
-            $problems.Add("Select verified file $name")
-            continue
-        }
-        if(!(IsX64 $candidate)){throw "$name must be a valid x64 DLL."}
-        $runtime[$name]=$candidate
-        continue
-    }
-    if($LocalRuntimeFolder -and !(Test-Path -LiteralPath $installed) -and !(Test-Path -LiteralPath $supplied)){
-        $candidate=Join-Path $LocalRuntimeFolder $name
-        $expected=if($name -eq 'nvngx_dlss.dll'){'3975567B8943C53ACCE397F2B72380092F84F162D00B0D2C7D08A1025C563983'}else{'8270B350CD82DE5CE89806872CDD6B6A9249B80836B91BBEB3573470744CC206'}
-        if($name -eq 'nvngx_dlssnr.dll' -and ($gpus -match 'GeForce RTX 50\d0|Blackwell')){$expected=@($expected,'E16BCF15E16E13F527491CDF7845B2FE6521A738D8F7C9C721866A8496E1FC8E')}
-        if((Test-Path -LiteralPath $candidate -PathType Leaf) -and (Hash $candidate) -in @($expected)){
-            $supplied=$candidate
-            $runtimeNotes.Add("Using the tested local copy of $name from $LocalRuntimeFolder")
-        }
-    }
     if(Test-Path -LiteralPath $supplied){
         $runtime[$name]=$supplied
         if((Test-Path -LiteralPath $installed) -and (Hash $installed) -ne (Hash $supplied)){$runtimeNotes.Add("Dependencies\$name differs from host64\$name`: Install replaces it with the one in Dependencies\ (backed up; Restore.cmd puts it back).")}
@@ -232,13 +192,12 @@ foreach($pair in @(@('d3d8.dll','dgVoodoo'),@('dxgi.dll','ReShade'),@('host64\dx
     $p=SafePath $root $pair[0]
     if(Test-Path -LiteralPath $p){
         $hash=Hash $p
-        if($hash -eq $manifest.Files.('payload\'+$pair[0]) -or ($pair[0] -eq 'dxgi.dll' -and $hash -eq $manifest.Files.'payload\windower\dxgi.dll')){$preserveWrappers[$pair[0]]=$true}
+        if($hash -eq $manifest.Files.('payload\'+$pair[0])){$preserveWrappers[$pair[0]]=$true}
         elseif($pair[0] -eq 'd3d8.dll' -and $hash -in $knownD3d8){$preserveWrappers[$pair[0]]=$true}
         elseif($pair[0] -eq 'd3d8.dll' -and $hash -in $crashingD3d8){$replacedWrappers.Add('Existing d3d8.dll is dgVoodoo 2.87.2 (shipped by Clarity 1.2.x), which crashes on start-up on some RTX 50 PCs: Install replaces it with dgVoodoo 2.87.5 (backed up; Restore.cmd puts it back).')}
         else{
             $v=(Get-Item -LiteralPath $p).VersionInfo
-            if($pair[0] -eq 'dxgi.dll' -and $hash -eq '569CD526A593B58240EC38C2184FC3D4B6BB5DD7F7C0E04D449735B100650871'){$replacedWrappers.Add('Existing dxgi.dll is the withdrawn Windower build from Clarity 1.3.4/1.3.5: Install replaces it with the stock ReShade and keeps no copy of it.')}
-            elseif($v.ProductName -eq $pair[1]){$replacedWrappers.Add("Existing $($pair[0]) is $($pair[1]) $($v.ProductVersion), not the tested build: Install replaces it with the tested one (backed up; Restore.cmd puts it back).")}
+            if($v.ProductName -eq $pair[1]){$replacedWrappers.Add("Existing $($pair[0]) is $($pair[1]) $($v.ProductVersion), not the tested build: Install replaces it with the tested one (backed up; Restore.cmd puts it back).")}
             else{$problems.Add("Existing $($pair[0]) is not $($pair[1]), so it belongs to another graphics wrapper or mod and is never overwritten. Move it out of $root (keep a copy to switch back), then run Check.cmd again.")}
         }
     }
@@ -274,14 +233,6 @@ foreach($c in $conflicts){$problems.Add("host64\$($c.Name) is another neural con
 # Found automatically when the bootloader folder sits inside the Windower folder; otherwise pass -Windower
 # (retail: the PlayOnline folder holding pol.exe is the target, and Windower lives elsewhere).
 $win=$null
-# Multiboxing: Windower profiles named in -OffProfile run without Clarity (rally510's request: effects on the main
-# window only). One pol.exe / loader folder serves every account, so nothing on disk can tell the windows apart;
-# ReShade reads RESHADE_BASE_PATH_OVERRIDE when the game window opens, and FFXI-Clarity-multibox\Run-ClarityOff.cmd
-# sets it to a folder with no effects and no add-ons (so no DLSS feed and no helper). Install writes one
-# "Start <profile> - Clarity off.cmd" per named profile. Those profiles are left out of the settings.xml changes and
-# of the one-3D-size rule below, because ReShade's depth filter only matters where the effects run.
-$offNames=@($OffProfile | ForEach-Object {"$_" -split ','} | ForEach-Object {$_.Trim()} | Where-Object {$_})
-$offStarts=@()
 # Where Windower starts a profile's <executable> (pol.exe when unset), in the launcher's own order: the path as
 # given, then beside Windower, then the PlayOnline install folder from the registry (retail).
 function WindowerExe([string]$exe,[string]$winDir){
@@ -293,8 +244,6 @@ function WindowerExe([string]$exe,[string]$winDir){
     }
     return $beside
 }
-# File name of the launcher Install writes for an -OffProfile profile (characters Windows refuses in a file name become _).
-function OffLauncherName([string]$n){"Start $($n -replace '[\\/:*?"<>|]','_') - Clarity off.cmd"}
 if(!$Windower){$up=Split-Path $root -Parent;if($up -and (Test-Path -LiteralPath (Join-Path $up 'Windower.exe')) -and (Test-Path -LiteralPath (Join-Path $up 'settings.xml'))){$Windower=$up}}
 if($Windower -and !(Test-Path -LiteralPath $Windower -PathType Container)){$problems.Add("-Windower `"$Windower`" is not a folder. Pass the folder that holds Windower.exe and settings.xml (for example -Windower `"D:\Games\Windower4`").");$Windower=$null}
 if($Windower){
@@ -309,21 +258,13 @@ if($Windower){
             foreach($node in $winXml.Doc.SelectNodes('/settings/profile')){
                 $exe=$node.SelectSingleNode('executable');$exe=$(if($exe -and $exe.InnerText.Trim()){$exe.InnerText.Trim()}else{'pol.exe'})
                 $full=WindowerExe $exe $winDir;$started+=$full
-                if($full.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase)){
-                    if($offNames -contains $node.GetAttribute('name')){$offStarts+=$node.GetAttribute('name')}elseif(!$PSBoundParameters.ContainsKey('MainProfile') -or $node.GetAttribute('name') -eq $MainProfile){$winProfiles+=$node}
-                }
+                if($full.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase)){$winProfiles+=$node}
             }
-            if($PSBoundParameters.ContainsKey('MainProfile') -and $winProfiles.Count -ne 1){$problems.Add('Choose exactly one matching Windower main profile.')}
-            foreach($n in $offNames){
-                if($n -match '["%^!]'){$problems.Add("-OffProfile `"$n`": a profile name with a double quote, % ^ or ! cannot be started from a .cmd file. Rename the profile in the Windower launcher, then run Check.cmd again.")}
-                elseif($offStarts -notcontains $n){$problems.Add("-OffProfile `"$n`" is not a Windower profile that starts a game from $root. Profiles there: $((@($winXml.Doc.SelectNodes('/settings/profile') | ForEach-Object {$_.GetAttribute('name')} | Where-Object {$_}) | ForEach-Object {"'$_'"}) -join ', '). Names must match exactly.")}
-            }
-            if($offStarts.Count -and !$winProfiles.Count){$problems.Add("Every Windower profile that starts a game from $root is in -OffProfile, so Clarity would run nowhere. Leave the profile of your main window out of -OffProfile.")}
-            if(!$winProfiles.Count -and !$offStarts.Count){$problems.Add("No Windower profile in $winSettings starts a game from $root (they start: $(($started | Select-Object -Unique) -join ', ')). Install into the folder your profile starts: on retail the PlayOnline folder that holds pol.exe, on a private server the folder holding its loader (or set the profile's executable to the loader in this folder, for example $(Join-Path $root 'xiloader.exe'), in the Windower launcher). Then run Check.cmd again.")}
+            if(!$winProfiles.Count){$problems.Add("No Windower profile in $winSettings starts a game from $root (they start: $(($started | Select-Object -Unique) -join ', ')). Install into the folder your profile starts: on retail the PlayOnline folder that holds pol.exe, on a private server the folder holding its loader (or set the profile's executable to the loader in this folder, for example $(Join-Path $root 'xiloader.exe'), in the Windower launcher). Then run Check.cmd again.")}
             else{
                 # The launcher's last start left the window size in the registry; used when the profile has none.
                 $reg=$null;foreach($k in 'PlayOnlineUS','PlayOnline','PlayOnlineEU'){$p="HKLM:\SOFTWARE\WOW6432Node\$k\SquareEnix\FinalFantasyXI";if(Test-Path $p){$reg=Get-ItemProperty $p;break}}
-                $win=@{Settings=$winSettings;Profiles=@();Dir=$winDir;Off=@($offStarts | Select-Object -Unique)}
+                $win=@{Settings=$winSettings;Profiles=@()}
                 foreach($node in $winProfiles){
                     $name=$node.GetAttribute('name');$label=$(if($name){"'$name'"}else{'(default)'})
                     $get={param($n) $e=$node.SelectSingleNode($n);if($e){$e.InnerText.Trim()}else{$null}}
@@ -341,7 +282,7 @@ if($Windower){
                     $win.Profiles+=@{Name=$name;Label=$label;Node=$node;Set=$set;Width=$w;Height=$h;SS=$ss;BgW=$bgW;BgH=$bgH}
                 }
                 $sizes=@($win.Profiles | ForEach-Object {"$($_.BgW)x$($_.BgH)"} | Select-Object -Unique)
-                if($sizes.Count -gt 1){$problems.Add("Windower profiles starting from $root would give different 3D sizes ($($sizes -join ', ')), but ReShade's depth filter in this folder can match only one. Give them the same window resolution and supersampling, point only one at this folder, or keep Clarity off on the others with -OffProfile (for example -OffProfile `"Alts`"; see README.md, Multiboxing).")}
+                if($sizes.Count -gt 1){$problems.Add("Windower profiles starting from $root would give different 3D sizes ($($sizes -join ', ')), but ReShade's depth filter in this folder can match only one. Give them the same window resolution and supersampling, or point only one at this folder.")}
             }
         }
     }
@@ -354,49 +295,8 @@ if($Windower){
 # into the PlayOnline menus; when PlayOnline hands over to the game its device closes, ReShade unloads the
 # add-ons, the Shader Toggler does not unregister and pol.exe crashes in ntdll.dll. That wrapper is refused, and
 # so are other graphics wrappers in the game folder.
-if($offNames.Count -and !$Windower){$problems.Add("-OffProfile names Windower profiles, but no Windower folder was found. Pass it too, for example -Windower `"C:\Windower4`" -OffProfile `"$($offNames -join ',')`". With another launcher, start the windows that should run without Clarity through FFXI-Clarity-multibox\Run-ClarityOff.cmd instead (see README.md, Multiboxing).")}
 $retail=$null
-# VanaCore on the game's own Direct3D 8 loads FFXiMain.dll by its full path, so it needs the same two files in the
-# FINAL FANTASY XI folder as retail. Its 3D size comes from the profile, not the registry. Clarity Setup passes the
-# profile (-VanaCoreIni); from Install.cmd every profile whose game starts from this folder is looked at.
-$vana=$false
-if($VanaCoreIni -or (Test-Path -LiteralPath (Join-Path $root 'VanaCore.exe'))){
-    . "$PSScriptRoot\Detection.ps1"
-    $vDir=$root;$vInis=@()
-    if($VanaCoreIni){
-        if(![IO.Path]::IsPathRooted($VanaCoreIni)){$VanaCoreIni=Join-Path $root $VanaCoreIni}
-        $vDir=Split-Path $VanaCoreIni;$vInis=@(Split-Path $VanaCoreIni -Leaf)
-        # VanaCore runs on its defaults without a vanacore.ini; a named profile has to be there.
-        if($vInis[0] -ne 'vanacore.ini' -and !(Test-Path -LiteralPath $VanaCoreIni -PathType Leaf)){$problems.Add("-VanaCoreIni: there is no $VanaCoreIni.");$vInis=@()}
-    }else{$vInis=@(Get-Choices (Join-Path $root 'VanaCore.exe') | ForEach-Object {if($_){$_}else{'vanacore.ini'}})}
-    $vHere=@(foreach($i in $vInis){
-        if((Get-VanaCoreSetting $vDir $i 'client' 'retail') -eq '1'){continue}
-        $exe=Get-VanaCoreGame $vDir $i;if(![IO.Path]::IsPathRooted($exe)){$exe=Join-Path $vDir $exe}
-        if([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($exe)) -ne $root.TrimEnd('\')){continue}
-        $r=Get-VanaCoreSetting $vDir $i 'graphics' 'renderer';if(!$r){$r='d3d8'}
-        [pscustomobject]@{Ini=$i;Renderer=$r.ToLowerInvariant();Game=(Get-VanaCoreGameFolder $vDir $i);Size=(Get-VanaCoreBackground $vDir $i);Window=(Get-VanaCoreSetting $vDir $i 'ffxi' 'resolution.game')}
-    })
-    if($vHere.Count){
-        $vana=$true
-        $v8=@($vHere | Where-Object Renderer -eq 'd3d8')
-        $names=($v8 | ForEach-Object Ini) -join ', '
-        if(!$v8.Count){$problems.Add("VanaCore draws the game with its own renderer here ($(($vHere | ForEach-Object {"$($_.Ini): $($_.Renderer)"}) -join ', ')), so Clarity cannot work. Set the renderer to DirectX 8 (renderer=d3d8) in your launcher and run Check.cmd again, or keep it and use VanaCore's built-in DLSS (/vana, DLSS panel).")}
-        elseif(@($v8 | Where-Object {!$_.Game -or !(Test-Path -LiteralPath (Join-Path $_.Game 'FFXiMain.dll'))}).Count){$problems.Add("The FINAL FANTASY XI folder (FFXiMain.dll) of this VanaCore profile was not found ($names). Start the game once from your launcher, then run Check.cmd again.")}
-        elseif(@($v8 | ForEach-Object {$_.Game.ToLowerInvariant()} | Select-Object -Unique).Count -gt 1){$problems.Add("These VanaCore profiles use different FINAL FANTASY XI folders ($names). Name the one for Clarity, for example Install.cmd -VanaCoreIni `"$($v8[0].Ini)`".")}
-        else{
-            $retail=@{Game=$v8[0].Game}
-            if(!$PSBoundParameters.ContainsKey('DepthFilter')){
-                $sizes=@($v8 | ForEach-Object Size | Select-Object -Unique)
-                if($sizes.Count -gt 1){$problems.Add("These VanaCore profiles draw the 3D scene at different sizes ($(($v8 | ForEach-Object {"$($_.Ini): $($_.Size)"}) -join ', ')), and Clarity can match only one. Give them the same background resolution, or name the one for Clarity, for example Install.cmd -VanaCoreIni `"$($v8[0].Ini)`".")}
-                elseif($sizes[0] -match '^(\d+)x(\d+)$'){
-                    $retail.BgW=[int]$Matches[1];$retail.BgH=[int]$Matches[2]
-                    if($v8[0].Window -match '^\s*(\d+)\s*x\s*(\d+)\s*$'){$retail.W=[int]$Matches[1];$retail.H=[int]$Matches[2]}
-                }else{$problems.Add("This VanaCore profile's background resolution is '$($sizes[0])', which follows your screen. Clarity needs a fixed size that differs from the window. Set the background resolution to 4096x4096 in your launcher (resolution.background=4096x4096 under [ffxi]), then run Check.cmd again.")}
-            }
-        }
-    }
-}
-if(!$vana -and (Test-Path -LiteralPath (Join-Path $root 'pol.exe'))){
+if(Test-Path -LiteralPath (Join-Path $root 'pol.exe')){
     $game=$null;$fromReg=$false
     foreach($k in 'PlayOnlineUS','PlayOnlineEU','PlayOnline'){
         $f=Get-ItemProperty -Path "HKLM:\SOFTWARE\WOW6432Node\$k\InstallFolder" -ErrorAction SilentlyContinue
@@ -409,7 +309,7 @@ if(!$vana -and (Test-Path -LiteralPath (Join-Path $root 'pol.exe'))){
 if($retail){
     $isMsDll={param($p) (Get-Item -LiteralPath $p).VersionInfo.ProductName -match 'Microsoft'}
     $ddraw=@('DDraw.dll','D3DImm.dll' | Where-Object {(Test-Path -LiteralPath (Join-Path $root $_)) -and !(& $isMsDll (Join-Path $root $_))})
-    if($ddraw.Count -and !$vana){$problems.Add("$($ddraw -join ' and ') beside pol.exe $(if($ddraw.Count -gt 1){'are'}else{'is'}) DirectDraw wrapper code (for example dgVoodoo's). It puts ReShade into the PlayOnline menus, and pol.exe then crashes when PlayOnline starts FFXI. Move $($ddraw -join ' and ') out of $root (keep them to switch back), then run Check.cmd again.")}
+    if($ddraw.Count){$problems.Add("$($ddraw -join ' and ') beside pol.exe $(if($ddraw.Count -gt 1){'are'}else{'is'}) DirectDraw wrapper code (for example dgVoodoo's). It puts ReShade into the PlayOnline menus, and pol.exe then crashes when PlayOnline starts FFXI. Move $($ddraw -join ' and ') out of $root (keep them to switch back), then run Check.cmd again.")}
     foreach($n in 'd3d9.dll','dxgi.dll','d3d11.dll','version.dll','dinput8.dll'){
         $p=Join-Path $retail.Game $n
         if((Test-Path -LiteralPath $p) -and !(& $isMsDll $p)){$problems.Add("$n in $($retail.Game) belongs to another graphics mod (for example DXVK, ReShade or DLSS Enabler) and takes over FFXI's rendering there. Move it out of that folder (keep it to switch back), then run Check.cmd again.")}
@@ -425,44 +325,27 @@ if($retail){
     }
     # FFXI draws its 3D scene at the background resolution in the registry. The FINAL FANTASY XI Config tool writes
     # it from its own settings on every save (not always 4096x4096), so the depth filter follows the registry.
-    if(!$vana){foreach($k in 'PlayOnlineUS','PlayOnline','PlayOnlineEU'){
+    foreach($k in 'PlayOnlineUS','PlayOnline','PlayOnlineEU'){
         $r=Get-ItemProperty -Path "HKLM:\SOFTWARE\WOW6432Node\$k\SquareEnix\FinalFantasyXI" -ErrorAction SilentlyContinue
         if($r -and [int]$r.'0003' -gt 0 -and [int]$r.'0004' -gt 0){$retail.BgW=[int]$r.'0003';$retail.BgH=[int]$r.'0004';$retail.W=[int]$r.'0001';$retail.H=[int]$r.'0002';break}
-    }}
+    }
 }
 Write-Output "FFXI Clarity portable preflight: $root"
 if($gpuNote){Write-Output "WARNING: $gpuNote"}
-# 1.3.4/1.3.5 shipped a Windower build of ReShade with two exports renamed. Defender flags it, so it is withdrawn:
-# Install replaces it with the stock ReShade and keeps no copy of it in the backup (Restore leaves the stock one).
-$withdrawnWindowerDxgi='569CD526A593B58240EC38C2184FC3D4B6BB5DD7F7C0E04D449735B100650871'
 if($problems.Count){$problems | ForEach-Object {Write-Output "NEEDED: $_"};Write-Output 'Nothing was changed. Fix the NEEDED lines above and run Check.cmd again.';if($Action -eq 'Install'){throw 'No installation files changed.'};return}
 $replacedWrappers | ForEach-Object {Write-Output $_}
 $runtimeNotes | ForEach-Object {Write-Output $_}
-# A Windower build of ReShade already here means an earlier install was told about Windower. Running Install.cmd
-# again without -Windower (retail, where Windower lives outside the PlayOnline folder) must not swap it back to the
-# stock build: that brings back the key leak (console text in chat, Ctrl+Space opening chat).
-$rsHere=SafePath $root 'dxgi.dll'
-$keepWindowerBuild=(!$win -and $manifest.Files.'payload\windower\dxgi.dll' -and (Test-Path -LiteralPath $rsHere) -and (Hash $rsHere) -eq $manifest.Files.'payload\windower\dxgi.dll')
-if($keepWindowerBuild){Write-Output 'Windower: the Windower build of ReShade is already installed here, so Install keeps it (Windower keeps blocking console text and bound keys). Pass -Windower "<your Windower folder>" to also update the settings.xml in your Windower folder.'}
-elseif(!$win -and $retail -and !$vana){Write-Output 'Windower on retail: pass -Windower "<your Windower folder>" (for example Install.cmd -Windower "C:\Windower4"), or pick Windower in Clarity Setup. Then Install also sets the main profile in Windower and puts a "Clarity <profile> - ON" shortcut on your desktop. Always start your main from it: it keeps Windower console text and key binds out of the game.'}
 if($win){
     foreach($pr in $win.Profiles){
         $what=$(if($pr.Set.Count){'Install sets '+(($pr.Set | ForEach-Object {"$($_.Element)=$($_.After)"}) -join ', ')+' (Restore.cmd puts them back)'}else{'already set'})
         Write-Output "Windower profile $($pr.Label): $($pr.Width)x$($pr.Height), 3D drawn at $($pr.BgW)x$($pr.BgH); $what."
     }
     Write-Output "ReShade.ini depth filter: Install sets $($win.Profiles[0].BgW)x$($win.Profiles[0].BgH) to match the Windower 3D size (-DepthFilter is not used with Windower)."
-    Write-Output 'Windower: Install uses the stock ReShade. Start your main from the "Clarity <profile> - ON" desktop shortcut that Install makes (Options > Shortcuts in Clarity Setup makes it again): it starts Windower with ReShade''s keyboard and mouse hooks off (RESHADE_DISABLE_INPUT_HOOK), so Windower keeps blocking console text and bound keys from the game. Ctrl+F9 and Ctrl+Shift+F3-F6 still work; the game''s ReShade overlay (F5) does not take input in that window.'
-    foreach($n in $win.Off){Write-Output "Windower profile '$n': Clarity off. Install writes FFXI-Clarity-multibox\$(OffLauncherName $n); start that profile with it (its settings.xml values are left as they are)."}
 }
-if($win -and $win.Off.Count -and (ReadText (SafePath $root 'ReShade.ini')) -match '(?im)^\s*BasePath\s*='){Write-Output "WARNING: ReShade.ini sets [INSTALL] BasePath, which ReShade reads before RESHADE_BASE_PATH_OVERRIDE: the Clarity-off launchers will not switch anything off. Remove that BasePath line to use them."}
 if($retail){
-    if($vana){
-        Write-Output 'VanaCore: Clarity works only while the renderer is DirectX 8. Run Restore before you go back to DirectX 12, 11 or 9.'
-        if(@($v8 | Where-Object {(Get-VanaCoreSetting $vDir $_.Ini 'ffxi' 'bump_mapping') -ne '1' -and (Get-VanaCoreSetting $vDir $_.Ini 'ffxi.registry' '0017') -ne '1'}).Count){Write-Output 'VanaCore: turn bump mapping on in your launcher. The effects were set up with it on.'}
-    }
-    Write-Output "$(if($vana){'VanaCore'}else{'Retail PlayOnline'}): FFXI loads Direct3D 8 from $($retail.Game). Install also puts dgVoodoo's d3d8.dll and dgVoodoo.conf there (backed up; Restore.cmd takes them out again)."
+    Write-Output "Retail PlayOnline: FFXI loads Direct3D 8 from $($retail.Game). Install also puts dgVoodoo's d3d8.dll and dgVoodoo.conf there (backed up; Restore.cmd takes them out again)."
     if(!$win -and !$PSBoundParameters.ContainsKey('DepthFilter') -and $retail.BgW){
-        Write-Output "ReShade.ini depth filter: Install sets $($retail.BgW)x$($retail.BgH), $(if($vana){"the background resolution of this VanaCore profile. If you change it later, run"}else{"FFXI's background resolution in the registry. If you change it later (FINAL FANTASY XI Config rewrites it on every save), run"}) Install.cmd again."
+        Write-Output "ReShade.ini depth filter: Install sets $($retail.BgW)x$($retail.BgH), FFXI's background resolution in the registry. If you change it later (FINAL FANTASY XI Config rewrites it on every save), run Install.cmd again."
         if($retail.BgW -eq $retail.W -and $retail.BgH -eq $retail.H){Write-Output "WARNING: FFXI's background resolution equals the window size ($($retail.W)x$($retail.H)), so the Shader Toggler cannot tell the 3D scene from the screen (blinking characters). Set a larger background resolution; see README.md, Retail."}
     }
 }
@@ -486,18 +369,9 @@ function ReportLightingPack {
     else{Write-Output 'Optional lighting pack found: presets\Clarity-Lumenite-Strong.ini is ready.'}
 }
 if($Action -eq 'Check'){ReportLightingPack;return}
-# Files copied from this package's verified payload (manifest hashes above) are installed without the
-# downloaded-file mark that Copy-Item carries over from the extracted zip. Otherwise Windows asks "The publisher
-# could not be verified" every time a Clarity shortcut starts ClarityOff.exe. Files the user picked keep theirs.
 $changes=@{}
 $payload=Join-Path $PSScriptRoot 'payload'
-# The game's ReShade: Windower installs get the build with ReShade's SetWindowsHookEx hooks off
-# (tools\Patch-ReShadeForWindower.ps1). With them on, ReShade sits in front of Windower's own SetWindowsHookEx hook,
-# Windower no longer sees that the game is the caller, FFXI's keyboard hook gets installed, and keys Windower
-# should block (console text, binds such as Ctrl+Space) reach the game. Either build is swapped for the other as needed.
-$rsEntry=$(if(($win -or $keepWindowerBuild) -and $manifest.Files.'payload\windower\dxgi.dll'){'payload\windower\dxgi.dll'}else{'payload\dxgi.dll'})
-$rsDest=SafePath $root 'dxgi.dll';if(!(Test-Path -LiteralPath $rsDest) -or (Hash $rsDest) -ne $manifest.Files.$rsEntry){$changes['dxgi.dll']=@{Source=(Join-Path $PSScriptRoot $rsEntry)}}
-foreach($e in $manifest.Files.PSObject.Properties){if($e.Name.StartsWith('payload\')){$rel=$e.Name.Substring(8);if($rel -eq 'dxgi.dll' -or $rel.StartsWith('windower\')){continue};if($preserveWrappers.ContainsKey($rel)){continue};$dest=SafePath $root $rel;if(!(Test-Path -LiteralPath $dest) -or (Hash $dest) -ne $e.Value){$changes[$rel]=@{Source=(Join-Path $PSScriptRoot $e.Name)}}}}
+foreach($e in $manifest.Files.PSObject.Properties){if($e.Name.StartsWith('payload\')){$rel=$e.Name.Substring(8);if($preserveWrappers.ContainsKey($rel)){continue};$dest=SafePath $root $rel;if(!(Test-Path -LiteralPath $dest) -or (Hash $dest) -ne $e.Value){$changes[$rel]=@{Source=(Join-Path $PSScriptRoot $e.Name)}}}}
 # The feeder effect in an existing reshade-shaders\ must be the one built with the shipped add-on.
 if($staleFeed){$changes['reshade-shaders\Shaders\DLSS5_Feed.fx']=@{Source=(Join-Path $PSScriptRoot $feedEntry)}}
 foreach($n in $runtime.Keys){$rel='host64\'+$n;$dest=SafePath $root $rel;if(!(Test-Path -LiteralPath $dest) -or (Hash $dest) -ne (Hash $runtime[$n])){$changes[$rel]=@{Source=$runtime[$n]}}}
@@ -562,36 +436,7 @@ if($win){
     $rs=SetIni $rs 'DEPTH' 'FilterResolutionHeight' "$DepthFilter"
     $rs=SetIni $rs 'DEPTH' 'UseAspectRatioHeuristics' '4'
 }
-# ReShade keeps its first-run tutorial banner over the game until this is 4. A Windower main cannot
-# dismiss it with F5 at all (its ReShade input hooks are off).
-if($rs -notmatch '(?im)^TutorialProgress=4'){$rs=SetIni $rs 'OVERLAY' 'TutorialProgress' '4'}
 $changes['ReShade.ini']=@{Text=$rs}
-function New-OffLauncher([string]$exe,[string]$profile) {
-    # Windower requires elevation. Set the per-process overrides only on the far side of UAC.
-    if ($exe -match '[%"\r\n]' -or $profile -match '[%"\r\n]') {throw 'Invalid batch launcher path or profile.'}
-    $template=@'
-@echo off
-setlocal DisableDelayedExpansion
-set "CLARITY_ENTRY=%~f0"
-set "CLARITY_STAGE=%~1"
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $id=[Security.Principal.WindowsIdentity]::GetCurrent(); if ([Security.Principal.WindowsPrincipal]::new($id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {exit 0}; if ($env:CLARITY_STAGE -eq 'elevated') {exit 1}; Start-Process -FilePath $env:CLARITY_ENTRY -ArgumentList 'elevated' -Verb RunAs; exit 42"
-if "%errorlevel%"=="42" exit /b 0
-if not "%errorlevel%"=="0" exit /b 1
-if not exist "%~dp0off\ReShade.ini" exit /b 2
-if not exist "%~dp0off\Off.ini" exit /b 2
-if not exist "%~dp0Run-ClarityOff.cmd" exit /b 2
-if not exist "{0}" exit /b 2
-"%~dp0Run-ClarityOff.cmd" "{0}" -p="{1}"
-'@
-    return (($template.Replace('{1}',$profile).Replace('{0}',$exe) -replace '\r?\n',"`r`n") + "`r`n")
-}
-
-if($win){
-    foreach($n in $win.Off){
-        $exe=Join-Path $win.Dir 'Windower.exe'
-        $changes["FFXI-Clarity-multibox\$(OffLauncherName $n)"]=@{Text=(New-OffLauncher $exe $n)}
-    }
-}
 if($dgFixed){$changes['dgVoodoo.conf']=@{Text=$dgFixed}}
 if(!$dg){$changes['dgVoodoo.conf']=@{Text="[General]`r`nOutputAPI=d3d11_fl11_0`r`nFullScreenMode=false`r`n[DirectX]`r`nVRAM=$setVram`r`nResolution=unforced`r`ndgVoodooWatermark=false`r`n"}}
 # Retail: the same dgVoodoo and configuration beside FFXiMain.dll, where the game resolves d3d8.dll.
@@ -602,16 +447,10 @@ if($retail){
     $dgText=$(if($changes.ContainsKey('dgVoodoo.conf')){$changes['dgVoodoo.conf'].Text}else{$dg})
     if((ReadText (Join-Path $retail.Game 'dgVoodoo.conf')) -ne $dgText){$gameChanges['dgVoodoo.conf']=@{Text=$dgText}}
 }
-if($gameChanges.Count){
-    # The game folder can be under Program Files while the loader folder is not: find out before anything is written.
-    $probe=Join-Path $retail.Game ('FFXI-Clarity-write-test-'+[guid]::NewGuid().ToString('N'))
-    try{[IO.File]::WriteAllText($probe,'');Remove-Item -LiteralPath $probe}
-    catch{throw "Windows does not let this program write to $($retail.Game). Close it, right-click Clarity Setup.exe or Install.cmd, choose Run as administrator and try again. No installation files changed."}
-}
 $backupDir=Join-Path $root ('FFXI-Clarity-backup-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($backupDir)
 $records=[Collections.Generic.List[object]]::new()
-foreach($rel in ($changes.Keys | Sort-Object)){$p=SafePath $root $rel;$before=$null;if((Test-Path -LiteralPath $p) -and !($rel -eq 'dxgi.dll' -and (Hash $p) -eq $withdrawnWindowerDxgi)){$before=Hash $p;$saved=SafePath $backupDir $rel;[void][IO.Directory]::CreateDirectory((Split-Path $saved -Parent));Copy-Item -LiteralPath $p -Destination $saved};$records.Add([pscustomobject]@{Path=$rel;Before=$before;After=$null})}
+foreach($rel in ($changes.Keys | Sort-Object)){$p=SafePath $root $rel;$before=$null;if(Test-Path -LiteralPath $p){$before=Hash $p;$saved=SafePath $backupDir $rel;[void][IO.Directory]::CreateDirectory((Split-Path $saved -Parent));Copy-Item -LiteralPath $p -Destination $saved};$records.Add([pscustomobject]@{Path=$rel;Before=$before;After=$null})}
 # Game-folder files are kept under game\ in the backup and recorded with that folder, outside the receipt's Target.
 $gameRecords=[Collections.Generic.List[object]]::new()
 foreach($n in ($gameChanges.Keys | Sort-Object)){$p=Join-Path $retail.Game $n;$before=$null;if(Test-Path -LiteralPath $p){$before=Hash $p;$saved=SafePath $backupDir "game\$n";[void][IO.Directory]::CreateDirectory((Split-Path $saved -Parent));Copy-Item -LiteralPath $p -Destination $saved};$gameRecords.Add([pscustomobject]@{Path=$n;Before=$before;After=$null})}
@@ -623,7 +462,7 @@ if($win -and @($win.Profiles | Where-Object {$_.Set.Count}).Count){
     $winRecord=[pscustomobject]@{Settings=$win.Settings;Profiles=@($win.Profiles | Where-Object {$_.Set.Count} | ForEach-Object {[pscustomobject]@{Name=$_.Name;Set=@($_.Set | ForEach-Object {[pscustomobject]$_})}})}
 }
 try{
-    foreach($r in $records){$p=SafePath $root $r.Path;$c=$changes[$r.Path];[void][IO.Directory]::CreateDirectory((Split-Path $p -Parent));if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'};if($c.Source.StartsWith($PSScriptRoot+'\',[StringComparison]::OrdinalIgnoreCase)){Remove-Item -LiteralPath $p -Stream Zone.Identifier -ErrorAction SilentlyContinue}}else{WriteText $p $c.Text};$r.After=Hash $p}
+    foreach($r in $records){$p=SafePath $root $r.Path;$c=$changes[$r.Path];[void][IO.Directory]::CreateDirectory((Split-Path $p -Parent));if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'}}else{WriteText $p $c.Text};$r.After=Hash $p}
     foreach($r in $gameRecords){$p=Join-Path $retail.Game $r.Path;$c=$gameChanges[$r.Path];if($c.ContainsKey('Source')){Copy-Item -LiteralPath $c.Source -Destination $p -Force;if((Hash $p) -ne (Hash $c.Source)){throw 'Copy verification failed.'}}else{WriteText $p $c.Text};$r.After=Hash $p}
     if($winRecord){
         foreach($pr in $win.Profiles){foreach($s in $pr.Set){$el=$pr.Node.SelectSingleNode($s.Element);if(!$el){$el=$pr.Node.AppendChild($winXml.Doc.CreateElement($s.Element))};$el.InnerText=$s.After}}
@@ -638,12 +477,6 @@ try{
     throw $failure
 }finally{@{Target=$root;Files=@($records.ToArray());Game=$gameRecord;Windower=$winRecord;Version=$manifest.Version} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $backupDir 'receipt.json') -Encoding UTF8}
 if($winRecord){Write-Output "Windower settings.xml updated (supersampling / bump mapping). Do not lower supersampling to 1 in the Windower launcher: that brings the blinking back."}
-# Programs kept from an earlier install of this same release lose the downloaded-file mark too.
-foreach($e in $manifest.Files.PSObject.Properties){if($e.Name.StartsWith('payload\') -and $e.Name.EndsWith('.exe',[StringComparison]::OrdinalIgnoreCase)){$q=SafePath $root $e.Name.Substring(8);if((Test-Path -LiteralPath $q) -and (Hash $q) -eq $e.Value){Remove-Item -LiteralPath $q -Stream Zone.Identifier -ErrorAction SilentlyContinue}}}
 Write-Output "Installed. Backup: $backupDir"
-if($DesktopShortcuts -and $win){
-    . "$PSScriptRoot\Shortcuts.ps1"
-    Add-WindowerLinks ([Environment]::GetFolderPath('DesktopDirectory')) $root (Join-Path $win.Dir 'Windower.exe') @($win.Profiles | ForEach-Object {$_.Name}) $win.Off
-}
 Write-Output 'Select FFXI-Clarity.ini in ReShade for the first check. Existing presets remain available. Run Test.cmd before launching FFXI.'
 ReportLightingPack
