@@ -162,9 +162,9 @@ Where you press a key matters: the game window and the "DLSS 5 Feed host" helper
 | **F6** or **Insert** | the helper window (Alt+Tab to it, or Ctrl+F9 first) | Opens **OptiScaler**, where the DLSS and neural settings are (DLSS-NR section). Press **Save INI** there or changes are lost on exit. F6 is set in `host64\OptiScaler.ini` (`ShortcutKey = 0x75`) for keyboards without Insert; Insert always works too |
 | **Home** | the helper window | Opens the helper's own ReShade overlay (DLSS 5 Feed host settings) |
 | **F5** (fresh install) or your own ReShade key | the game | Opens the game's ReShade overlay: effects, preset and the DLSS 5 Feed effect. An existing `ReShade.ini` keeps its key (often **Home**) |
-| **Ctrl+Shift+F1 / F2** | the game or the helper window, while it is the active window | 1 or 2 neural passes |
-| **Ctrl+Shift+F3** | the game or the helper window, while it is the active window | Neural pass off, DLAA stays on (for comparisons) |
-| **Ctrl+Shift+F4 / F5 / F6** | the game or the helper window, while it is the active window | Neural pass on with style Default / Natural / Cinematic |
+| **Ctrl+Shift+F1 / F2** | the game (works anywhere) | 1 or 2 neural passes |
+| **Ctrl+Shift+F3** | the game (works anywhere) | Neural pass off, DLAA stays on (for comparisons) |
+| **Ctrl+Shift+F4 / F5 / F6** | the game (works anywhere) | Neural pass on with style Default / Natural / Cinematic |
 
 The Ctrl+Shift keys are not saved: the next start uses `host64\OptiScaler.ini` again. To start with 2 neural
 passes every time, set them in OptiScaler's DLSS-NR section and press **Save INI**, or, with the game closed, set
@@ -464,9 +464,8 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
     `Start <profile> - Clarity off.cmd`.
   - **Multiboxing:** Clarity on the main, off on the alts (`-OffProfile`, `Run-ClarityOff.cmd`); the alt start script
     now asks for administrator rights first, because Windows drops the off setting at Windower's administrator prompt.
-  - **`host64\winmm.dll` is the 1.3.8 build** (OptiScaler fork commit `afefee69`): scratch textures are freed when a
-    GPU allocation fails, the GPU memory budget is checked before the neural model starts, and Ctrl+Shift+F1-F6 only
-    act on the focused game window or its helper. Every other binary is the 1.3.3 file.
+  - **Every binary is the 1.3.3 file**, `host64\winmm.dll` included. The newer `winmm.dll` of 1.3.8 (memory cleanup,
+    hotkeys only in the focused window) is not shipped: Windows Defender flagged it on several players' PCs.
   - ReShade's first-run tutorial banner is turned off on install.
 - **1.3.4** (withdrawn; its multiboxing is part of 1.4): **multiboxing.**
   Requested by a retail multiboxer: Clarity on the main window, off on the alts, from one PlayOnline folder.
@@ -612,9 +611,8 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
 
 - DLL: `git clone -b ffxi-clarity --recurse-submodules https://github.com/OpMoonRise2/OptiScaler_DLSSNR`,
   then build `OptiScaler.sln` Release x64 (VS 2022+/v143 or v145). Output `x64\Release\OptiScaler.dll`
-  becomes `host64\winmm.dll`. The shipped `winmm.dll` is built from commit `afefee69` (the `v1.2.1-ffxi` source
-  plus the memory fixes of 1.4: a memory check before a new model is made, cleanup of scratch buffers, hotkeys
-  only while the game or helper window is active). `manifest.json` in the package names the commit. The shipped `nvngx.dll_dlssnr.dll` is the unmodified
+  becomes `host64\winmm.dll`. The shipped `winmm.dll` is built from the source at tag `v1.2.1-ffxi` (its
+  `ProductVersion` carries that commit id and the build time). The shipped `nvngx.dll_dlssnr.dll` is the unmodified
   forwarder from [Dagherbou's release `v0.2.0-patch1`](https://github.com/Dagherbou/OptiScaler_DLSSNR/releases/tag/v0.2.0-patch1).
 - Release zip: `tools\Build-Release.ps1 -StackDir <working, played-on bootloader>`. It refuses to build unless
   the stack's `host64\winmm.dll`, `host64\nvngx.dll_dlssnr.dll`, Feeder pair and `DLSS5_Feed.fx` match
