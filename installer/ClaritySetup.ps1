@@ -226,7 +226,7 @@ function Pick-Profile([string]$what){
     Pick-One "Which $what do you play on with Clarity?" @($script:profiles | ForEach-Object {"$(Show-Name $_.Name)     ($($_.Folder))"})
 }
 function Choose($k){
-    $script:kind=$k;$script:target=$null;$script:winDir=$null;$script:ashDir=$null;$script:profiles=@();$script:multibox=$false;$script:offProgram=$null;$script:extra=@($script:extra | Where-Object {$_ -eq '-SkipGpuCheck'});$off.Items.Clear()
+    $script:kind=$k;$script:target=$null;$script:winDir=$null;$script:ashDir=$null;$script:profiles=@();$script:multibox=$false;$script:offProgram=$null;$script:extra=@($script:extra | Where-Object {$_ -eq '-SkipGpuCheck'});$off.Items.Clear();$folderBox.Text=''
     switch($k){
         'Retail'{
             $f=Get-RetailFolder
@@ -462,6 +462,10 @@ function Run-InstallSteps([switch]$Ask,[switch]$NoTest){
         else{Set-Status 'Not installed' 'Nothing was changed. The reason is in the box below.'}
         return
     }
+    # Start files of an earlier install for accounts that are set up differently now would start them the old way: taken out,
+    # together with desktop shortcuts of ours that pointed at them. (Uninstall copes with a start file that is gone.)
+    foreach($old in @(Get-StartFiles | Where-Object {$_.LastWriteTime -lt $since -and $_.Name -match '^Start .+ - Clarity (on|off)\.cmd$'})){try{Remove-Item -LiteralPath $old.FullName -Force}catch{}}
+    try{Remove-DesktopIcons -OnlyBroken}catch{}
     $starts=@(Get-StartFiles | Where-Object {$_.LastWriteTime -ge $since})
     $how=$(if($starts.Count){'Start your accounts with the Start files (press Open start files).'}else{'Start the game the way you always do.'})
     if($starts.Count){$bOpen.Text='Open start files'}
@@ -480,7 +484,7 @@ function Get-StartFiles {
 function Get-MainStart($starts){
     if($script:kind -eq 'Windower'){
         $on=@($starts | Where-Object {$_.Name -like '* - Clarity on.cmd'});if(!$on.Count){return}
-        $main=$(if($choice.SelectedIndex -ge 0 -and $script:profiles.Count){"Start $($script:profiles[$choice.SelectedIndex].Name) - Clarity on.cmd"})
+        $main=$(if($choice.SelectedIndex -ge 0 -and $script:profiles.Count){$safe=("$($script:profiles[$choice.SelectedIndex].Name)" -replace '[\\/:*?"<>|&^!%(),;=''`\x00-\x1F]','_').Trim();if(!$safe){$safe='default profile'};"Start $safe - Clarity on.cmd"})   # the file name as Setup.ps1 writes it
         $f=@(@($on | Where-Object {$_.Name -eq $main})+$on)[0]
         return @{Name=($f.BaseName -replace '^Start ','');Target=$f.FullName;Args='';Dir=$f.DirectoryName;Icon=(Join-Path $script:winDir 'Windower.exe')}
     }
@@ -512,10 +516,10 @@ function Add-DesktopIcons($items,[string]$desk=[Environment]::GetFolderPath('Des
     }
 }
 # Uninstall takes the shortcuts away again: only the ones this window made for this game folder.
-function Remove-DesktopIcons([string]$desk=[Environment]::GetFolderPath('DesktopDirectory')){
+function Remove-DesktopIcons([string]$desk=[Environment]::GetFolderPath('DesktopDirectory'),[switch]$OnlyBroken){
     $sh=New-Object -ComObject WScript.Shell;$mark="Clarity Setup: $($script:target)"
     foreach($l in @(Get-ChildItem -LiteralPath $desk -Filter 'FFXI *.lnk' -File -ErrorAction SilentlyContinue)){
-        try{if($sh.CreateShortcut($l.FullName).Description -ieq $mark){Remove-Item -LiteralPath $l.FullName -Force}}catch{}
+        try{$k=$sh.CreateShortcut($l.FullName);if($k.Description -ieq $mark -and (!$OnlyBroken -or !(Test-Path -LiteralPath $k.TargetPath))){Remove-Item -LiteralPath $l.FullName -Force}}catch{}
     }
 }
 # The last page: what was written, a desktop shortcut if you want one, and starting the game right away.
@@ -525,7 +529,7 @@ function Show-Finish($starts){
     if($starts.Count){
         $text+="`r`n`r`nStart files written for your accounts:`r`n$(($starts | ForEach-Object {'    '+$_.BaseName}) -join "`r`n")`r`nStart those accounts with them from now on."
         if($script:kind -eq 'Windower'){$text+=' Started from the Windower launcher, Clarity still runs, but Windower console text and key binds can reach the game.'}
-        if($script:offProgram){$text+="`r`n`r`nFor your alts: close your launcher, open it with the Clarity off start file and start the alts from it. Then close it, open it the way you always do, and start your main."}
+        if($script:offProgram){$text+="`r`n`r`nFor your alts: close your launcher, open it with the Clarity off start file and start the alts from it. Then close it, open it the way you always do, and start your main. An alt that still opens a DLSS 5 Feed host window is running WITH Clarity: its launcher was not opened with the start file."}
         elseif($starts | Where-Object {$_.Name -like '* - Clarity off.cmd'}){$text+=' An alt started any other way runs WITH Clarity.'}
     }else{$text+="`r`n`r`nStart the game the way you always do. A second window, DLSS 5 Feed host, opens beside it: that is Clarity working."}
     $f=New-Object Windows.Forms.Form;$f.Text='Clarity is installed';$f.Font=$form.Font;$f.StartPosition='CenterParent';$f.FormBorderStyle='FixedDialog';$f.MaximizeBox=$false;$f.MinimizeBox=$false;$f.BackColor=[Drawing.Color]::White

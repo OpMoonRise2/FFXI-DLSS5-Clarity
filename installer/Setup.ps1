@@ -417,7 +417,7 @@ if($Ashita){
 # Launchers without account profiles (PlayOnline, HorizonXI, CatsEyeXI): -OffProgram names the launcher itself (several:
 # separated by |). Its start script opens that launcher with Clarity off, so every game window it starts runs without it.
 function ProgramLabel([string]$exe){$b=[IO.Path]::GetFileNameWithoutExtension($exe);if($b -ieq 'pol'){'PlayOnline'}else{$b}}
-function NeedsAdmin([string]$exe){try{[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe)).Contains('requireAdministrator')}catch{$false}}
+function NeedsAdmin([string]$exe){try{[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe)) -match 'requireAdministrator|highestAvailable'}catch{$false}}
 $offPrograms=@()
 foreach($e in @($OffProgram | ForEach-Object {"$_" -split '\|'} | ForEach-Object {CleanPath $_} | Where-Object {$_} | Select-Object -Unique)){
     if(!(Test-Path -LiteralPath $e -PathType Leaf)){$problems.Add("-OffProgram: there is no $e. Pass the full path of the launcher you start your alts with.")}
@@ -714,7 +714,7 @@ set "CLARITY_ENTRY=%~f0"
 set "CLARITY_STAGE=%~1"
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $id=[Security.Principal.WindowsIdentity]::GetCurrent(); if ([Security.Principal.WindowsPrincipal]::new($id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {exit 0}; if ($env:CLARITY_STAGE -eq 'elevated') {exit 1}; Start-Process -FilePath $env:CLARITY_ENTRY -ArgumentList 'elevated' -Verb RunAs; exit 42"
 if "%errorlevel%"=="42" exit /b 0
-if not "%errorlevel%"=="0" exit /b 1
+if not "%errorlevel%"=="0" goto noadmin
 if not exist "%~dp0off\ReShade.ini" goto missing
 if not exist "%~dp0off\Off.ini" goto missing
 if not exist "%~dp0Run-ClarityOff.cmd" goto missing
@@ -726,9 +726,14 @@ echo A file this start script needs is missing: {2}, or Clarity's own files in t
 echo Run Install.cmd again from the Clarity package to write the start scripts anew.
 pause
 exit /b 2
+:noadmin
+echo Nothing was started: this needs administrator rights, and the Windows question was not answered with Yes.
+echo Start it again and choose Yes.
+pause
+exit /b 1
 '@
     # A launcher that does not ask for administrator rights itself is started as it is: no administrator prompt is added.
-    if($Program -and !(NeedsAdmin $exe)){$template=$template -replace '(?s)set "CLARITY_ENTRY=.*?if not "%errorlevel%"=="0" exit /b 1\r?\n',''}
+    if($Program -and !(NeedsAdmin $exe)){$template=$template -replace '(?s)set "CLARITY_ENTRY=.*?if not "%errorlevel%"=="0" goto noadmin\r?\n',''}
     return (Fill-Launcher $template @($exe,$(if($Program){''}elseif($Ashita){"`"$profile.ini`""}else{"-p=`"$profile`""}),(Split-Path $exe -Leaf)))
 }
 
@@ -745,7 +750,7 @@ set "CLARITY_ENTRY=%~f0"
 set "CLARITY_STAGE=%~1"
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $id=[Security.Principal.WindowsIdentity]::GetCurrent(); if ([Security.Principal.WindowsPrincipal]::new($id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {exit 0}; if ($env:CLARITY_STAGE -eq 'elevated') {exit 1}; Start-Process -FilePath $env:CLARITY_ENTRY -ArgumentList 'elevated' -Verb RunAs; exit 42"
 if "%errorlevel%"=="42" exit /b 0
-if not "%errorlevel%"=="0" exit /b 1
+if not "%errorlevel%"=="0" goto noadmin
 if not exist "{0}" goto missing
 set "RESHADE_DISABLE_INPUT_HOOK=1"
 start "" /D "{2}" "{0}" -p="{1}"
@@ -755,6 +760,11 @@ echo Windower.exe was not found where this start script expects it.
 echo Run Install.cmd again from the Clarity package to write the start scripts anew.
 pause
 exit /b 2
+:noadmin
+echo Nothing was started: this needs administrator rights, and the Windows question was not answered with Yes.
+echo Start it again and choose Yes.
+pause
+exit /b 1
 '@
     return (Fill-Launcher $template @($exe,$profile,(Split-Path $exe -Parent)))
 }

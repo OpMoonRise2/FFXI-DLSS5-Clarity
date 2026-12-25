@@ -88,9 +88,11 @@ try {
     Assert ($script:target -eq $g2 -and (@($off.Items) -join '|') -eq 'alt one|alt2' -and $off.Visible -eq $offLabel.Visible) 'Ashita: the other profiles on the same game are offered as alts'
     $off.SetItemChecked(0, $true); $script:extra = @('-SkipGpuCheck')
     Assert ((Get-SetupArgs) -join '|' -eq "-Target|$g2|-Ashita|$a2|-OffProfile|alt one|-SkipGpuCheck") 'Ashita: target, Ashita folder and the ticked alt are passed'
+    $stale = "$g2\FFXI-Clarity-multibox\Start alt2 - Clarity off.cmd"; $off.SetItemChecked(1, $true); Run-Install -NoTest; $off.SetItemChecked(1, $false); Start-Sleep -Milliseconds 2500
+    Assert (Test-Path -LiteralPath $stale) 'Ashita: two ticked alts get two start files'
     Run-Install -NoTest
     $start = "$g2\FFXI-Clarity-multibox\Start alt one - Clarity off.cmd"
-    Assert ($status.Text -eq 'Clarity installed' -and (Test-Path -LiteralPath $start) -and (Get-Content -Raw -LiteralPath $start).Contains("`"$a2\Ashita-cli.exe`" `"alt one.ini`"") -and $bOpen.Text -eq 'Open start files') 'Install through the window checks, installs and writes the alt start file in one go'
+    Assert ($status.Text -eq 'Clarity installed' -and (Test-Path -LiteralPath $start) -and (Get-Content -Raw -LiteralPath $start).Contains("`"$a2\Ashita-cli.exe`" `"alt one.ini`"") -and $bOpen.Text -eq 'Open start files' -and !(Test-Path -LiteralPath $stale)) 'installed again with one alt, the window writes that start file and takes the other alt''s old one out'
     $desk = Join-Path $root 'desk'; [void][IO.Directory]::CreateDirectory($desk); $made = @(Get-Shortcuts @(Get-StartFiles)); Add-DesktopIcons $made $desk
     $lnk = "$desk\FFXI alt one - Clarity off.lnk"
     $mainLnk = (New-Object -ComObject WScript.Shell).CreateShortcut("$desk\FFXI main - Clarity on.lnk")
