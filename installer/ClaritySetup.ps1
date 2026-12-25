@@ -8,6 +8,8 @@ Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 # Anything that goes wrong while the window is built is shown, not lost with the minimised console.
 trap{[void][Windows.Forms.MessageBox]::Show("Clarity Setup could not start.`r`n`r`n$($_.Exception.Message)",'Clarity');exit 1}
+# This script sits in the package's Files folder; the documents and the command-line files are in folders beside it.
+$pkgRoot=Split-Path $PSScriptRoot -Parent
 $setup=Join-Path $PSScriptRoot 'Setup.ps1'
 $script:kind=$null;$script:target=$null;$script:extra=@();$script:winDir=$null;$script:ashDir=$null;$script:profiles=@();$script:multibox=$false;$script:offProgram=$null
 
@@ -28,7 +30,7 @@ function Get-RetailFolder {
 }
 # The nearest folder at or above this package that holds $file (the package normally sits inside the game folder).
 function Find-Above([string]$file){
-    $d=$PSScriptRoot
+    $d=$pkgRoot
     for($i=0;$i -lt 5 -and $d;$i++){if(Test-Path -LiteralPath (Join-Path $d $file)){return $d};$d=Split-Path $d -Parent}
 }
 # Folders below $roots (at most $depth levels down) that hold $file. Stops at $until, so a huge disk cannot hang it.
@@ -176,7 +178,7 @@ $null=ActionButton 'Game not found?' 475 238 126 {
     $picked=Ask-Folder 'the program your game runs in (pol.exe, xiloader.exe or VanaCore.exe)' $null
     if($picked){$script:kind='Folder';$script:winDir=$null;$script:ashDir=$null;$script:profiles=@();$script:multibox=$false;$script:offProgram=$null;$off.Items.Clear();Fill-Choice '' @() $null;Use-Target $picked;Start-Flow}
 }
-$null=ActionButton 'Read me' 612 238 124 {Start-Process -FilePath notepad.exe -ArgumentList "`"$(Join-Path $PSScriptRoot 'README.md')`""}
+$null=ActionButton 'Read me' 612 238 124 {Start-Process -FilePath notepad.exe -ArgumentList "`"$(Join-Path $pkgRoot 'Docs\README.md')`""}
 
 $status=Widget Label '' 25 300 710 34;$status.Font=New-Object Drawing.Font('Segoe UI Semibold',14)
 $detail=Widget Label '' 25 336 710 44
@@ -193,10 +195,10 @@ $linkLogs=Widget LinkLabel 'Something wrong? Save the logs for a problem report'
 $linkLogs.Add_LinkClicked({
     if(!$script:target){[void][Windows.Forms.MessageBox]::Show('Click how you start the game first.','Clarity');return}
     $a="-Target `"$($script:target)`"";if($script:winDir){$a+=" -Windower `"$($script:winDir)`""}
-    Start-Process -FilePath (Join-Path $PSScriptRoot 'CollectLogs.cmd') -ArgumentList $a
+    Start-Process -FilePath (Join-Path $pkgRoot 'Advanced\CollectLogs.cmd') -ArgumentList $a
 })
 $linkTerms=Widget LinkLabel 'Use at your own risk: disclaimer' 525 684 210 20;$linkTerms.TextAlign='TopRight'
-$linkTerms.Add_LinkClicked({Start-Process -FilePath notepad.exe -ArgumentList "`"$(Join-Path $PSScriptRoot 'DISCLAIMER.md')`""})
+$linkTerms.Add_LinkClicked({Start-Process -FilePath notepad.exe -ArgumentList "`"$(Join-Path $pkgRoot 'Docs\DISCLAIMER.md')`""})
 $bInstall=ActionButton 'Install' 25 712 110 {Run-Install}
 $bNvidia=ActionButton 'Add NVIDIA files' 143 712 150 {Add-NvidiaFiles}
 $bTest=ActionButton 'Test graphics card' 301 712 150 {Run-GpuTest}
@@ -592,5 +594,5 @@ function Run-Restore([switch]$NoQuestion) {
     elseif($all -match 'stopped without writes|Backup belongs to another folder|Backup hash mismatch|Close FFXI'){Set-Status 'Uninstall stopped' $(if($done){"$done of $($backups.Count) installation runs were taken out; the next one changed nothing. The reason is in the box below; fix it and press Uninstall again."}else{'This step changed nothing. The reason is in the box below; fix it and press Uninstall again.'})}
     else{Set-Status 'Uninstall did not finish' 'Some files may already be back. The reason is in the box below; fix it and press Uninstall again.'}
 }
-if((Split-Path $PSScriptRoot -Leaf) -like '*-TEST-ONLY'){$form.Text+=' | LOCAL TEST'}
+if((Split-Path $pkgRoot -Leaf) -like '*-TEST-ONLY'){$form.Text+=' | LOCAL TEST'}
 if(!$TestOnly){$form.Add_Shown({$form.WindowState='Normal';$wa=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea;$form.Location=[Drawing.Point]::new($wa.Left+[int](($wa.Width-$form.Width)/2),$wa.Top+[int](($wa.Height-$form.Height)/2));$form.Activate()});[void]$form.ShowDialog();$form.Dispose()}

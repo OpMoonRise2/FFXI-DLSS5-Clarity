@@ -13,5 +13,5 @@ if not defined clarity_backup goto run
 if "%clarity_backup:~-1%"=="\" set "clarity_backup=%clarity_backup:~0,-1%"& goto trim
 if "%clarity_backup:~-1%"==" " set "clarity_backup=%clarity_backup:~0,-1%"& goto trim
 :run
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Setup.ps1" -Action Restore -Backup "%clarity_backup%" %*
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\Files\Setup.ps1" -Action Restore -Backup "%clarity_backup%" %*
 pause

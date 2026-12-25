@@ -14,7 +14,7 @@ try {
     [IO.File]::WriteAllLines("$root\Ashita\config\boot\example.ini", @('[ashita.boot]', 'file = .\bootloader\xiloader.exe'))
     [IO.File]::WriteAllLines("$root\Ashita\config\boot\gone.ini", @('[ashita.boot]', 'file = .\nowhere\loader.exe'))
     $pkg = Join-Path $game (Split-Path $Package -Leaf); Copy-Item $Package $pkg -Recurse
-    . "$pkg\ClaritySetup.ps1" -TestOnly
+    . "$pkg\Files\ClaritySetup.ps1" -TestOnly
     Assert ($form -and $form.Controls.Count -gt 12 -and $banner.Controls.Count -eq 4) 'window builds with its banner artwork'
     Assert ((Find-Above 'Ashita-cli.exe') -eq "$root\Ashita") 'Ashita is found above the package folder'
     $ap = @(Get-AshitaProfiles "$root\Ashita")
@@ -61,7 +61,7 @@ try {
     try {
         for ($i = 0; $i -lt 60 -and $names -notcontains 'VanaCore' -and $names -notcontains 'Continue'; $i++) {
             Start-Sleep -Milliseconds 500
-            if (!$ui) { $ui = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*$pkg\ClaritySetup.ps1*" } | Select-Object -First 1 }
+            if (!$ui) { $ui = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*$pkg\Files\ClaritySetup.ps1*" } | Select-Object -First 1 }
             if ($ui) { $wins = @($AE::RootElement.FindAll('Children', [Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty, [int]$ui.ProcessId))); $names = @($wins | ForEach-Object { $_.FindAll('Descendants', $all) } | ForEach-Object { $_.Current.Name }) }
         }
         Start-Sleep -Seconds 1
@@ -108,7 +108,7 @@ try {
     $okay = Show-Check (Invoke-Setup 'Check' (Get-SetupArgs))
     Assert (!$okay -and $status.Text -eq 'Missing: nvngx_dlss.dll and nvngx_dlssnr.dll' -and $detail.Text -match 'Add NVIDIA files' -and ($log.Lines -match 'RenoDX') -and ($log.Lines -match '^NEEDED: Supply Dependencies')) 'missing NVIDIA files are named, with where to get them and what to press'
     Copy-Nvidia @(Get-ChildItem "$NvidiaDir\*.dll" | ForEach-Object FullName)
-    Assert ((Test-Path "$pkg\Dependencies\nvngx_dlss.dll") -and (Test-Path "$pkg\Dependencies\nvngx_dlssnr.dll") -and (Show-Check (Invoke-Setup 'Check' (Get-SetupArgs)))) 'added NVIDIA files go into Dependencies and the check then passes'
+    Assert ((Test-Path "$pkg\Files\Dependencies\nvngx_dlss.dll") -and (Test-Path "$pkg\Files\Dependencies\nvngx_dlssnr.dll") -and (Show-Check (Invoke-Setup 'Check' (Get-SetupArgs)))) 'added NVIDIA files go into Dependencies and the check then passes'
     # Launchers without account profiles: the launcher itself gets a Clarity-off start file.
     $pol = Join-Path $root 'POL'; [void][IO.Directory]::CreateDirectory($pol); [IO.File]::WriteAllText("$pol\pol.exe", 'no manifest')
     $pg = Join-Path $root 'PG'; [void][IO.Directory]::CreateDirectory("$pg\host64"); [IO.File]::WriteAllText("$pg\fixture.exe", 'x'); Copy-Item "$NvidiaDir\*.dll" "$pg\host64"
@@ -128,7 +128,7 @@ try {
     Assert ($form.AutoScroll -and $form.Height -eq 720 -and $form.Top -ge 0 -and $form.DisplayRectangle.Height -ge 748) 'on a short screen the window gets the height that fits and scrolls to its buttons'
     $form.ClientSize = $large; Fit-Screen $short; $wide = $form.Width; $form.ClientSize = $large; Fit-Screen $short
     Assert ($form.Height -eq 720 -and $form.Width -eq $wide) 'on a short screen it keeps that size when another choice is made'
-    $src = Get-Content -Raw "$pkg\ClaritySetup.ps1"
+    $src = Get-Content -Raw "$pkg\Files\ClaritySetup.ps1"
     Assert ($src.Contains('-ArgumentList "`"$(Join-Path') -and !$src.Contains('`\"') -and $src.Contains('Add_Shown({$form.WindowState=')) 'Read me passes one quoted path; the window is restored when shown'
     $form.Dispose()
     'All setup window tests passed.'

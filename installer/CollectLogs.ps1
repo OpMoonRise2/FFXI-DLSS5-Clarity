@@ -4,7 +4,7 @@ param([string]$Target, [string]$OutDir, [string]$Windower)
 # and versions), Check output, GPU/driver and recent crash records. Reads only; never changes the install.
 # The Windows user name (<user>) and PC name (<pc>) are replaced in every text file so the zip does not identify the reporter.
 $ErrorActionPreference='Stop'
-if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent($PSScriptRoot).FullName }
+if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent([IO.Directory]::GetParent($PSScriptRoot).FullName).FullName }
 if ([string]::IsNullOrWhiteSpace($OutDir)) { $OutDir = [Environment]::GetFolderPath('Desktop') }
 $root=(Resolve-Path -LiteralPath $Target).Path
 $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -89,7 +89,7 @@ Save 'check.txt' $check
 # System: Windows, GPU and driver, display, running game processes
 $sys=[Text.StringBuilder]::new()
 [void]$sys.AppendLine("Collected: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')")
-[void]$sys.AppendLine("Package: $(Split-Path $PSScriptRoot -Leaf)")
+[void]$sys.AppendLine("Package: $(Split-Path (Split-Path $PSScriptRoot -Parent) -Leaf)")
 try{$m=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'manifest.json') | ConvertFrom-Json;[void]$sys.AppendLine("Package version: $($m.Version)")}catch{}
 [void]$sys.AppendLine("Bootloader: $(Scrub $root)")
 if($Windower){[void]$sys.AppendLine("Windower: $(Scrub $Windower)")}

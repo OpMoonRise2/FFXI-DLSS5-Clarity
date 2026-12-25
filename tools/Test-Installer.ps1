@@ -25,6 +25,8 @@ function Fixture($n, [switch]$NoNvidia) {
     if (!$NoNvidia) { foreach ($d in 'nvngx_dlss.dll','nvngx_dlssnr.dll') { Copy-Item (Join-Path $NvidiaDir $d) (Join-Path $p "host64\$d") } }
     $p
 }
+# The installer itself is in the package's Files folder; $Package means that folder from here on.
+$PackageRoot = $Package; $Package = Join-Path $Package 'Files'
 $setup = Join-Path $Package 'Setup.ps1'
 
 # 1. Fresh install
@@ -744,7 +746,7 @@ $mb4 = WindowerFixture 'windower default' "  <profile name=`"`">`r`n    <executa
 $chk = (& $setup -Action Check -Target $mb4.Loader -Windower $mb4.Windower -OffProfile 'Alts,Alts') -join "`n"
 Assert ($chk -notmatch 'NEEDED' -and $chk -match 'profile \(default\) has no window resolution and is left out') 'multibox: a doubled -OffProfile name and an unsized default profile do not stop the README recipe'
 Assert ((Get-Content -Raw "$Package\payload\FFXI-Clarity-multibox\Run-NoReShadeKeys.cmd") -match '(?s)if /i "%~nx1"=="Windower\.exe" \(.*Clarity on\.cmd') 'windower keys: Run-NoReShadeKeys.cmd sends Windower users to the start script'
-Assert ((Get-Content -Raw "$Package\Clarity Setup.cmd") -match 'if not exist "%~dp0ClaritySetup\.ps1"') 'setup window: started alone from inside the zip, it says to extract first'
+Assert ((Get-Content -Raw "$PackageRoot\Clarity Setup.cmd") -match 'if not exist "%~dp0Files\\ClaritySetup\.ps1"') 'setup window: started alone from inside the zip, it says to extract first'
 # Ashita multiboxing: -Ashita <folder> makes -OffProfile name boot profiles; each gets an elevating Clarity-off start script.
 $ax = Fixture 'ashita off'; $ash = Join-Path $root 'ashita root'; [void][IO.Directory]::CreateDirectory("$ash\config\boot"); [IO.File]::WriteAllText("$ash\Ashita-cli.exe", 'x')
 foreach ($n in 'main', 'alt', 'my alt') { [IO.File]::WriteAllLines("$ash\config\boot\$n.ini", @('[ashita.boot]', 'file = x')) }

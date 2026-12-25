@@ -120,6 +120,16 @@ anything is changed.
 the window lists them. It has a tick box for desktop shortcuts (your main account and those start files) and one to
 start the game right away. Untick the box and nothing is put on your desktop; Uninstall takes the shortcuts away again.
 
+**What is in the folder.** One file to start, `Clarity Setup.cmd`, and three folders you can leave alone:
+
+| Folder | Holds |
+| --- | --- |
+| `Files\` | the installer itself: its scripts, the files it installs, and `Dependencies\` for the two NVIDIA files |
+| `Advanced\` | the command-line files: `Check.cmd`, `Install.cmd`, `Restore.cmd`, `Test.cmd`, `CollectLogs.cmd` |
+| `Docs\` | this README, the disclaimer, credits and licences |
+
+Wherever this README names one of the command-line files, it is the one in `Advanced\`.
+
 A second window, "DLSS 5 Feed host", opens beside the game: that is Clarity working. See [Shortcuts](#shortcuts)
 for the settings menus.
 
@@ -128,19 +138,19 @@ for the settings menus.
 1. Extract the `FFXI-DLSS5-Clarity-<version>` folder **directly inside** your client's `bootloader` folder, e.g.
    `Ashita\bootloader\FFXI-DLSS5-Clarity-1.4\` (Windower: the folder your profile starts the game from; retail: the
    PlayOnline folder holding `pol.exe`).
-2. Put the two NVIDIA DLLs in its `Dependencies\` folder. You can skip this if your `bootloader\host64\` already
+2. Put the two NVIDIA DLLs in its `Files\Dependencies\` folder. You can skip this if your `bootloader\host64\` already
    has them; a file you put in `Dependencies\` replaces a different one in `host64\` (backed up).
-3. Run `Check.cmd`, then `Install.cmd`. Every file it replaces is backed up; `Restore.cmd` undoes it.
+3. In its `Advanced\` folder, run `Check.cmd`, then `Install.cmd`. Every file it replaces is backed up; `Restore.cmd` undoes it.
 4. Run `Test.cmd` once; expect `300/300 evaluates succeeded`. (Double-clicking `host64\dlss5-feed-host64.exe`
    only shows "nothing to run here": the helper is started by the game.)
 5. Launch FFXI.
 
-`Clarity Setup.cmd` is a plain script (`ClaritySetup.ps1`) that runs these same steps: it is not a program, and it
+`Clarity Setup.cmd` is a plain script (`Files\ClaritySetup.ps1`) that runs these same steps: it is not a program, and it
 downloads nothing.
 
 </details>
 
-Something not working? Run `CollectLogs.cmd` and see [Reporting a problem](#reporting-a-problem).
+Something not working? Click **Something wrong? Save the logs** in the window (or run `Advanced\CollectLogs.cmd`) and see [Reporting a problem](#reporting-a-problem).
 
 ## Shortcuts
 
@@ -161,7 +171,7 @@ passes every time, set them in OptiScaler's DLSS-NR section and press **Save INI
 `Passes = 2` under `[DlssNr]` in `host64\OptiScaler.ini` (the shipped `auto` means 1). The helper's title bar
 names the menu key in use (for example "press F6/Insert HERE for OptiScaler's menu | in game: Ctrl+F9 shows this window").
 
-Options: `Setup.ps1 -Action Install -Target "D:\Games\Ashita\bootloader" -DepthFilter 2048`.
+Options: `Files\Setup.ps1 -Action Install -Target "D:\Games\Ashita\bootloader" -DepthFilter 2048`.
 
 **Phoenix launcher:** it manages the renderer itself. On every launch it re-stages its own dgVoodoo and
 regenerates `bootloader\dgVoodoo.conf` from its settings, so hand edits to that file never last. Before
@@ -435,6 +445,8 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
 - **1.4** Replaces 1.3.4 to 1.3.8. Built on the 1.3.3 installer scripts: no Clarity Setup `.exe`, no launcher
   program, and no desktop shortcut unless you ask for one. Install is the clickable window `Clarity Setup.cmd` (a plain
   script), or `Check.cmd`, `Install.cmd`, `Test.cmd` as before; see [Install](#install).
+  - **Tidier package:** the folder you open holds one file, `Clarity Setup.cmd`. The scripts are in `Files\`, the
+    command-line files in `Advanced\` and the documents in `Docs\`, so nothing else is there to click by mistake.
   - **VanaCore on DirectX 8** (see [VanaCore](#vanacore-directx-8)).
   - **Windower keys:** `Start <profile> - Clarity on.cmd` keeps Windower console text and binds out of the game with
     the stock ReShade (see [Windower 4](#windower-4)). The modified Windower ReShade of 1.3.4 and 1.3.5 is gone;
@@ -619,13 +631,13 @@ Logs: `bootloader\dlss5-feed.log` (game side), `bootloader\host64\dlss5-feed-hos
 - **`Check.cmd` says `This needs an NVIDIA RTX graphics card`.** DLSS runs only on RTX cards, so the card it
   names cannot run this mod. `Microsoft Basic Display Adapter` means no graphics driver is installed: install
   the NVIDIA driver and run `Check.cmd` again. If you do have an RTX card and the name shown is wrong, open a
-  command prompt in the package folder and run `Install.cmd -SkipGpuCheck`.
+  command prompt in the package's `Advanced` folder and run `Install.cmd -SkipGpuCheck`.
 - **The game runs, DLSS works, but the neural look is missing (DLAA only).** `host64\OptiScaler.log` has
   `DLSS-NR create failed: ... create 0xBAD00001 (FAIL_FeatureNotSupported)` followed by `DLSS-NR did not run`,
   and the frame cost is a couple of milliseconds instead of ~20 ms. Before the game starts, the helper log has
   already said `feature 18 ... ADAPTER unsupported (min GPU architecture 0x1B0)`. Your `nvngx_dlssnr.dll` is
   NVIDIA's original build, which runs on RTX 50 only. On RTX 20/30/40 get the modified build (see
-  [Requirements](#requirements)), put it in `Dependencies\` and run `Install.cmd`: it replaces the one in
+  [Requirements](#requirements)), put it in `Files\Dependencies\` and run `Install.cmd`: it replaces the one in
   `host64\` and backs it up. When the neural pass runs, `OptiScaler.log` has `DLSS-NR cost: ... ms` lines.
   The helper's requirements line is a hint, not proof: on the tested RTX 4060 it reads `NotImplemented`, and the
   neural pass runs. `OptiScaler.log` is what decides.
@@ -714,7 +726,7 @@ Logs: `bootloader\dlss5-feed.log` (game side), `bootloader\host64\dlss5-feed-hos
 
 ## Reporting a problem
 
-1. Run `CollectLogs.cmd` from the `FFXI-DLSS5-Clarity-<version>` folder, right after the problem and before
+1. Run `Advanced\CollectLogs.cmd` from the `FFXI-DLSS5-Clarity-<version>` folder, right after the problem and before
    launching again (the logs are rewritten on each start). It changes nothing and saves
    `FFXI-Clarity-support-<date>.zip` on your desktop: the logs and configs above, the list of files in
    `bootloader\` and `host64\` with versions, what `Check.cmd` prints, Windows/GPU/driver and recent crash

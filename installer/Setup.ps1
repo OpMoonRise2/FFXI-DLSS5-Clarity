@@ -2,7 +2,7 @@
 param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile, [string]$VanaCoreIni, [string]$Ashita, [string[]]$OffProgram)
 $ErrorActionPreference='Stop'
 $targetGiven = ![string]::IsNullOrWhiteSpace($Target)
-if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent($PSScriptRoot).FullName }
+if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent([IO.Directory]::GetParent($PSScriptRoot).FullName).FullName }
 # Paths as people paste them: quotes around them, a space or a backslash at the end.
 function CleanPath([string]$s) { $s = $s.Trim().Trim('"').Trim(); if ($s.Length -gt 3) { $s = $s.TrimEnd('\') }; $s }
 $Target = CleanPath $Target
