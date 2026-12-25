@@ -92,7 +92,8 @@ dgVoodoo's licence only allows shipping it with a mod for a particular game. For
 ## Install
 
 1. Close the game. Download the release zip and extract it (right-click, Extract All). Anywhere will do.
-2. Double-click **`Clarity Setup.cmd`** in the extracted folder.
+2. Double-click **`Clarity Setup.cmd`** in the extracted folder. Windows may ask "The publisher could not be verified. Are you sure you
+   want to run this software?" because the file came from the internet: press **Run**.
 3. Click how you start the game: **Retail**, **Ashita**, **Windower**, **HorizonXI** or **VanaCore**. Phoenix and most
    private servers start with Ashita; CatsEyeXI starts with VanaCore. Clarity finds the game on your PC. If you have
    it more than once it shows a list to pick from, and if it finds nothing it asks for the folder.
