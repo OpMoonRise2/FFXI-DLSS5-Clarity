@@ -49,11 +49,11 @@ try {
     $null = Invoke-Setup 'Install' (Get-SetupArgs)
     Assert (@(Get-OpenBackups).Count -eq 2 -and (Get-OpenBackups)[0].CreationTime -ge (Get-OpenBackups)[1].CreationTime) 'Undo sees both installation runs, newest first, and not the backup already restored'
     Run-Restore -NoQuestion
-    Assert ($status.Text -eq 'Clarity removed' -and !(Test-Path "$game\dxgi.dll") -and !(Test-Path "$game\host64\winmm.dll") -and !@(Get-OpenBackups).Count) 'Undo after two Install runs takes everything out'
+    Assert ($status.Text -eq 'Clarity uninstalled' -and !(Test-Path "$game\dxgi.dll") -and !(Test-Path "$game\host64\winmm.dll") -and !@(Get-OpenBackups).Count) 'Undo after two Install runs takes everything out'
     # Undo that cannot go through says so, and does not claim that Clarity is gone.
     $null = Invoke-Setup 'Install' (Get-SetupArgs); Add-Content "$game\dlss5-feed.addon32" 'changed'
     Run-Restore -NoQuestion
-    Assert ($status.Text -eq 'Restore stopped' -and (Test-Path "$game\dxgi.dll")) 'Undo that is refused says that nothing was changed'
+    Assert ($status.Text -eq 'Uninstall stopped' -and (Test-Path "$game\dxgi.dll")) 'Undo that is refused says that nothing was changed'
     # The real start: Clarity Setup.cmd is run, the window is shown, and its Ashita button is clicked.
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     & "$env:SystemRoot\System32\cmd.exe" /c "`"$pkg\Clarity Setup.cmd`""
@@ -74,10 +74,10 @@ try {
         $btn = $win.FindFirst('Descendants', [Windows.Automation.PropertyCondition]::new($AE::NameProperty, 'Ashita'))
         $post = Add-Type -PassThru -Name Post -Namespace ClarityTest -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
         [void]$post::PostMessage([IntPtr]$btn.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
-        # One profile, so no multiboxing question: the check runs, then the one question before anything is installed.
-        $seen = '^(Check stopped|\d+ things? to fix first|Missing: .*)$|Install Clarity now\?'
+        # The game is found and the multiboxing question comes up before anything is checked or installed.
+        $seen = '^(Check stopped|\d+ things? to fix first|Missing: .*)$|more than one account|already installed'
         for ($i = 0; $i -lt 60 -and !($names -match $seen); $i++) { Start-Sleep -Milliseconds 500; $names = @($AE::RootElement.FindAll('Children', [Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty, [int]$ui.ProcessId)) | ForEach-Object { $_.FindAll('Descendants', $all) } | ForEach-Object { $_.Current.Name }) }
-        Assert (($names -match $seen) -and $names -notcontains 'Continue') 'a real click on Ashita finds the game, runs the check and asks before installing'
+        Assert (($names -match $seen) -and $names -notcontains 'Continue') 'a real click on Ashita finds the game and asks before installing'
     } finally { if ($ui) { Stop-Process -Id $ui.ProcessId -Force -ErrorAction SilentlyContinue } }
     # Ashita multiboxing through the window: a second game folder with a main and two alts on one loader.
     $a2 = Join-Path $root 'A2'; $g2 = "$a2\bootloader"; [void][IO.Directory]::CreateDirectory("$g2\host64"); [void][IO.Directory]::CreateDirectory("$a2\config\boot")
@@ -97,7 +97,7 @@ try {
     [IO.File]::WriteAllText("$desk\FFXI mine.lnk", 'not ours'); Remove-DesktopIcons $desk
     Assert (!(Test-Path -LiteralPath $lnk) -and (Test-Path -LiteralPath "$desk\FFXI mine.lnk")) 'Undo removes only the icons that start this game folder''s start files'
     Run-Restore -NoQuestion
-    Assert ($status.Text -eq 'Clarity removed' -and !(Test-Path -LiteralPath $start) -and $bOpen.Text -eq 'Open game folder') 'Undo takes the alt start file out again'
+    Assert ($status.Text -eq 'Clarity uninstalled' -and !(Test-Path -LiteralPath $start) -and $bOpen.Text -eq 'Open game folder') 'Undo takes the alt start file out again'
     # The two NVIDIA files: missing ones are named in plain words with where to get them; added ones let the check pass.
     $g3 = Join-Path $root 'A3\bootloader'; [void][IO.Directory]::CreateDirectory("$g3\host64"); [IO.File]::WriteAllText("$g3\xiloader.exe", 'x')
     $script:kind = 'Folder'; $script:ashDir = $null; $script:profiles = @(); $script:multibox = $false; $off.Items.Clear(); Use-Target $g3
@@ -105,6 +105,18 @@ try {
     Assert (!$okay -and $status.Text -eq 'Missing: nvngx_dlss.dll and nvngx_dlssnr.dll' -and $detail.Text -match 'Add NVIDIA files' -and ($log.Lines -match 'RenoDX') -and ($log.Lines -match '^NEEDED: Supply Dependencies')) 'missing NVIDIA files are named, with where to get them and what to press'
     Copy-Nvidia @(Get-ChildItem "$NvidiaDir\*.dll" | ForEach-Object FullName)
     Assert ((Test-Path "$pkg\Dependencies\nvngx_dlss.dll") -and (Test-Path "$pkg\Dependencies\nvngx_dlssnr.dll") -and (Show-Check (Invoke-Setup 'Check' (Get-SetupArgs)))) 'added NVIDIA files go into Dependencies and the check then passes'
+    # Launchers without account profiles: the launcher itself gets a Clarity-off start file.
+    $pol = Join-Path $root 'POL'; [void][IO.Directory]::CreateDirectory($pol); [IO.File]::WriteAllText("$pol\pol.exe", 'no manifest')
+    $pg = Join-Path $root 'PG'; [void][IO.Directory]::CreateDirectory("$pg\host64"); [IO.File]::WriteAllText("$pg\fixture.exe", 'x'); Copy-Item "$NvidiaDir\*.dll" "$pg\host64"
+    $script:kind = 'Retail'; Use-Target $pol
+    Assert ((Get-AltLauncher) -eq "$pol\pol.exe") 'Retail: the alt launcher is pol.exe in the game folder'
+    $script:kind = 'Folder'; Use-Target $pg; $script:offProgram = "$pol\pol.exe"
+    Assert ((Get-SetupArgs) -join '|' -eq "-Target|$pg|-OffProgram|$pol\pol.exe|-SkipGpuCheck") 'a launcher without profiles is passed as -OffProgram'
+    Run-Install -NoTest
+    $start = "$pg\FFXI-Clarity-multibox\Start PlayOnline - Clarity off.cmd"
+    Assert ($status.Text -eq 'Clarity installed' -and (Test-Path -LiteralPath $start) -and (Get-Content -Raw -LiteralPath $start).Contains("`"%~dp0Run-ClarityOff.cmd`" `"$pol\pol.exe`"")) 'the launcher start file is written by Install'
+    Run-Restore -NoQuestion; $script:offProgram = $null
+    Assert ($status.Text -eq 'Clarity uninstalled' -and !(Test-Path -LiteralPath $start) -and $bRestore.Text -eq 'Uninstall') 'Uninstall takes it out again'
     # The window stays on the screen when it grows, and the Read me button hands Notepad one quoted path.
     $wa = [Drawing.Rectangle]::new(0, 0, 1920, 1040); $form.Top = $wa.Bottom - 200; Fit-Screen $wa
     Assert ($form.Bottom -le $wa.Bottom -and $form.Top -ge $wa.Top) 'the grown window is moved back onto the screen'

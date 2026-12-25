@@ -96,12 +96,17 @@ dgVoodoo's licence only allows shipping it with a mod for a particular game. For
 3. Click how you start the game: **Retail**, **Ashita**, **Windower**, **HorizonXI** or **VanaCore**. Phoenix and most
    private servers start with Ashita; CatsEyeXI starts with VanaCore. Clarity finds the game on your PC. If you have
    it more than once it shows a list to pick from, and if it finds nothing it asks for the folder.
-4. With several Ashita or Windower accounts it asks **"Do you play more than one account at the same time?"**
+4. It asks **"Do you play more than one account at the same time?"**, whichever launcher you clicked.
    - **No:** Clarity is installed.
-   - **Yes:** choose your main account, tick your alts (they run without Clarity) and press **Install**.
+   - **Yes, on Ashita or Windower:** choose your main account, tick your alts (they run without Clarity) and press
+     **Install**.
+   - **Yes, on Retail, HorizonXI or VanaCore / CatsEyeXI:** these launchers have no account list to tick, so Clarity
+     writes one start file that opens your launcher with Clarity off. Open the launcher with it to start your alts,
+     then close it and open it the usual way for your main.
 5. Clarity installs, then tests your graphics card. "All done" means you can play.
 
-Every file it replaces is backed up first; **Undo (Restore)** in the same window puts everything back.
+Every file it replaces is backed up first. To take Clarity out again, start `Clarity Setup.cmd`, click your launcher and
+choose **Uninstall**: your files from before are put back.
 
 **The two NVIDIA files.** Clarity needs `nvngx_dlss.dll` and `nvngx_dlssnr.dll` and is not allowed to include them
 (see [Requirements](#requirements) for where to get them and which build your card needs). If they are missing,
@@ -112,7 +117,7 @@ anything is changed.
 
 **Start files.** Windower accounts, and alts that run without Clarity, are started with the `Start <account> ...cmd`
 files Clarity writes into the game folder's `FFXI-Clarity-multibox` folder. After installing, the window lists them and
-asks whether you want them on your desktop as icons. Nothing is put on the desktop unless you say yes, and Undo takes
+asks whether you want them on your desktop as icons. Nothing is put on the desktop unless you say yes, and Uninstall takes
 the icons away again. Everything else starts the way it always did.
 
 A second window, "DLSS 5 Feed host", opens beside the game: that is Clarity working. See [Shortcuts](#shortcuts)
@@ -314,7 +319,18 @@ Either way the installer writes `FFXI-Clarity-multibox\Start alt - Clarity off.c
 it; start your main the way you always do. The start file asks for administrator rights first, because Ashita does,
 and Windows drops the off setting at Ashita's own administrator prompt otherwise.
 
-**Other launchers (xiloader, PlayOnline).** Put `Run-ClarityOff.cmd` in front of the command that starts the window,
+**Retail PlayOnline, HorizonXI, CatsEyeXI.** Accounts are not profiles of these launchers, so the launcher itself gets the
+start file: answer Yes in `Clarity Setup.cmd`, or from the command line
+
+```
+Install.cmd -OffProgram "C:\Games\CatsEyeXI\CatsEyeXI-Launcher.exe"
+```
+
+writes `Start CatsEyeXI-Launcher - Clarity off.cmd`. Every game window started from a launcher opened with it runs
+without Clarity; a launcher opened the usual way starts windows with Clarity. If the launcher only opens once, start
+the alts first, close it, and open it the usual way for your main.
+
+**Anything else (xiloader by hand).** Put `Run-ClarityOff.cmd` in front of the command that starts the window,
 for example in a shortcut:
 
 ```
@@ -425,7 +441,10 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
     Install replaces it with the stock build.
   - **Clarity Setup window:** click how you start the game and it finds the game on your PC, asks about multiboxing,
     helps with the two NVIDIA files (finds them, or you pick them with **Add NVIDIA files**), installs and tests the
-    graphics card in one go (see [Install](#install)). HorizonXI has its own button.
+    graphics card in one go (see [Install](#install)). HorizonXI has its own button, and **Uninstall** takes Clarity
+    out again.
+  - **Multiboxing on Retail, HorizonXI and CatsEyeXI:** a start file that opens the launcher with Clarity off
+    (`-OffProgram`).
   - **Multiboxing on Ashita:** tick the alts in the window (or `-Ashita <folder> -OffProfile "alt"`); each gets a
     `Start <profile> - Clarity off.cmd`.
   - **Multiboxing:** Clarity on the main, off on the alts (`-OffProfile`, `Run-ClarityOff.cmd`); the alt start script

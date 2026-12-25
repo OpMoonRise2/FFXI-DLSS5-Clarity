@@ -9,7 +9,7 @@ Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 # Anything that goes wrong while the window is built is shown, not lost with the minimised console.
 trap{[void][Windows.Forms.MessageBox]::Show("Clarity Setup could not start.`r`n`r`n$($_.Exception.Message)",'Clarity');exit 1}
 $setup=Join-Path $PSScriptRoot 'Setup.ps1'
-$script:kind=$null;$script:target=$null;$script:extra=@();$script:winDir=$null;$script:ashDir=$null;$script:profiles=@();$script:multibox=$false
+$script:kind=$null;$script:target=$null;$script:extra=@();$script:winDir=$null;$script:ashDir=$null;$script:profiles=@();$script:multibox=$false;$script:offProgram=$null
 
 # ---------- finding the game folder (reads only) ----------
 function Read-Ini([string]$path,[string]$section,[string]$key){
@@ -169,11 +169,11 @@ $null=ActionButton 'Windower' 313 172 134 {Choose 'Windower'}
 $null=ActionButton 'HorizonXI' 457 172 134 {Choose 'HorizonXI'}
 $null=ActionButton 'VanaCore' 601 172 134 {Choose 'VanaCore'}
 $null=Widget Label 'Phoenix and most private servers start with Ashita. CatsEyeXI starts with VanaCore.' 25 212 710 22
-$hintText='Click yours. Clarity finds the game and backs up every file it replaces.'
+$hintText='Click yours. Clarity finds the game and backs up every file it replaces. To take Clarity out again, click yours and choose Uninstall.'
 $hint=Widget Label $hintText 25 240 440 44
 $null=ActionButton 'Game not found?' 475 238 126 {
     $picked=Ask-Folder 'the program your game runs in (pol.exe, xiloader.exe or VanaCore.exe)' $null
-    if($picked){$script:kind='Folder';$script:winDir=$null;$script:ashDir=$null;$script:profiles=@();$script:multibox=$false;$off.Items.Clear();Fill-Choice '' @() $null;Use-Target $picked;Start-Flow}
+    if($picked){$script:kind='Folder';$script:winDir=$null;$script:ashDir=$null;$script:profiles=@();$script:multibox=$false;$script:offProgram=$null;$off.Items.Clear();Fill-Choice '' @() $null;Use-Target $picked;Start-Flow}
 }
 $null=ActionButton 'Read me' 612 238 124 {Start-Process -FilePath notepad.exe -ArgumentList "`"$(Join-Path $PSScriptRoot 'README.md')`""}
 
@@ -190,7 +190,7 @@ $log.BackColor=[Drawing.Color]::FromArgb(246,248,250)
 $bInstall=ActionButton 'Install' 25 712 110 {Run-Install}
 $bNvidia=ActionButton 'Add NVIDIA files' 143 712 150 {Add-NvidiaFiles}
 $bTest=ActionButton 'Test graphics card' 301 712 150 {Run-GpuTest}
-$bRestore=ActionButton 'Undo (Restore)' 459 712 130 {Run-Restore}
+$bRestore=ActionButton 'Uninstall' 459 712 130 {Run-Restore}
 $bOpen=ActionButton 'Open game folder' 597 712 138 {
     if(!$script:target){return}
     $starts=Join-Path $script:target 'FFXI-Clarity-multibox'
@@ -215,7 +215,7 @@ function Pick-Profile([string]$what){
     Pick-One "Which $what do you play on with Clarity?" @($script:profiles | ForEach-Object {"$(Show-Name $_.Name)     ($($_.Folder))"})
 }
 function Choose($k){
-    $script:kind=$k;$script:target=$null;$script:winDir=$null;$script:ashDir=$null;$script:profiles=@();$script:multibox=$false;$script:extra=@($script:extra | Where-Object {$_ -eq '-SkipGpuCheck'});$off.Items.Clear()
+    $script:kind=$k;$script:target=$null;$script:winDir=$null;$script:ashDir=$null;$script:profiles=@();$script:multibox=$false;$script:offProgram=$null;$script:extra=@($script:extra | Where-Object {$_ -eq '-SkipGpuCheck'});$off.Items.Clear()
     switch($k){
         'Retail'{
             $f=Get-RetailFolder
@@ -289,22 +289,45 @@ function Use-Target($folder){
         $offLabel.Visible=$off.Visible=($script:multibox -and $off.Items.Count -gt 0)
         $form.ClientSize=$large;Fit-Screen
     }finally{$script:busy=$false}
-    Set-Status "$($script:kind): ready" 'Press Install. Your current files are backed up first, and Undo puts them back.'
+    Set-Status "$($script:kind): ready" 'Press Install. Your current files are backed up first, and Uninstall puts them back.'
     Show-Lines @()
 }
-# After a launcher click found the game: the multiboxing question where it applies, then straight on to the install.
+# The launcher itself, for games whose accounts are not profiles of the launcher (PlayOnline, HorizonXI, CatsEyeXI).
+function Get-AltLauncher {
+    if($script:kind -eq 'Retail'){return (Join-Path $script:target 'pol.exe')}
+    if($script:kind -eq 'HorizonXI'){$h=Join-Path $env:LOCALAPPDATA 'HorizonXI_Launcher\HorizonXI-Launcher.exe';if(Test-Path -LiteralPath $h){return $h}}
+    if($script:kind -eq 'VanaCore'){
+        $d=$script:target
+        for($i=0;$i -lt 3 -and $d;$i++){$d=Split-Path $d -Parent;if($d){$l=@(Get-ChildItem -LiteralPath $d -Filter '*Launcher*.exe' -File -ErrorAction SilentlyContinue | Where-Object {$_.Name -notmatch 'Updat'});if($l.Count -eq 1){return $l[0].FullName}}}
+    }
+    if($TestOnly){return}
+    $d=New-Object Windows.Forms.OpenFileDialog;$d.Title='Pick the program you start the game with (your launcher)';$d.Filter='Programs|*.exe'
+    if($d.ShowDialog($form) -eq 'OK'){$d.FileName}
+}
+# After a launcher click found the game: installed already? Then the multiboxing question, the same for every launcher.
 function Start-Flow {
-    if($script:kind -in 'Ashita','Windower' -and $off.Items.Count){
-        $a=[Windows.Forms.MessageBox]::Show("Game found:`r`n$($script:target)`r`n`r`nDo you play more than one account at the same time on this PC (multiboxing)?`r`n`r`nYes: you choose which accounts get Clarity.`r`nNo: Clarity is installed now. Every file it replaces is backed up first, and Undo puts it all back.",'Clarity','YesNoCancel','Question')
-        if($a -eq 'Cancel'){return}
-        if($a -eq 'Yes'){
+    if(@(Get-OpenBackups).Count){
+        $a=[Windows.Forms.MessageBox]::Show("Clarity is already installed in`r`n$($script:target)`r`n`r`nYes: install it again (update, or change which accounts get Clarity).`r`nNo: uninstall it.`r`nCancel: leave it as it is.",'Clarity','YesNoCancel','Question')
+        if($a -eq 'No'){Run-Restore;return}
+        if($a -ne 'Yes'){Set-Status 'Clarity is installed here' 'Nothing was changed. Press Uninstall to take it out, or Install to install it again.';return}
+    }
+    $a=[Windows.Forms.MessageBox]::Show("Game found:`r`n$($script:target)`r`n`r`nDo you play more than one account at the same time on this PC (multiboxing)?`r`n`r`nYes: you choose which accounts run without Clarity.`r`nNo: Clarity is installed now. Every file it replaces is backed up first, and Uninstall puts it all back.",'Clarity','YesNoCancel','Question')
+    if($a -eq 'Cancel'){Set-Status "$($script:kind): ready" 'Nothing was changed. Press Install when you are ready.';return}
+    if($a -eq 'Yes'){
+        if($off.Items.Count){
             $script:multibox=$true;$offLabel.Visible=$off.Visible=$true
             Set-Status 'Tick your alts, then press Install' 'Left: your main account, which gets Clarity. Right: tick every account that should run WITHOUT Clarity. Then press Install.'
             return
         }
-        Run-Install;return
+        if($script:kind -in 'Ashita','Windower'){
+            [void][Windows.Forms.MessageBox]::Show("Only one $($script:kind) profile starts this game.`r`n`r`nGive each account its own profile in $($script:kind), then click $($script:kind) here again and tick the alts.`r`n`r`nClarity is installed now for the profile you have.",'Clarity')
+        }else{
+            # No account profiles to tick: the alts are started from the launcher opened with Clarity off.
+            $script:offProgram=Get-AltLauncher
+            if(!$script:offProgram){Set-Status "$($script:kind): ready" 'Nothing was changed. Press Install when you are ready.';return}
+        }
     }
-    Run-Install -Ask
+    Run-Install
 }
 # The parameters for Setup.ps1, exactly as they could be typed after Check.cmd / Install.cmd.
 function Get-SetupArgs {
@@ -314,6 +337,7 @@ function Get-SetupArgs {
         $names=@($off.CheckedItems | ForEach-Object {"$_"})
         if($names.Count){$a+=@('-OffProfile',($names -join ','))}
     }
+    if($script:offProgram){$a+=@('-OffProgram',$script:offProgram)}
     if($script:kind -eq 'Ashita' -and $script:ashDir){
         $names=@($off.CheckedItems | ForEach-Object {"$_"})
         if($names.Count){$a+=@('-Ashita',$script:ashDir,'-OffProfile',($names -join ','))}
@@ -399,7 +423,7 @@ function Run-Install([switch]$Ask,[switch]$NoTest){
     if(!$script:target){throw 'Click how you start the game first.'}
     Set-Status 'Checking...' ''
     if(!(Show-Check (Invoke-Setup 'Check' (Get-SetupArgs)))){return}
-    if($Ask -and [Windows.Forms.MessageBox]::Show("Game found:`r`n$($script:target)`r`n`r`nInstall Clarity now?`r`n`r`nEvery file it replaces is backed up first, and Undo (Restore) puts it all back.",'Clarity','YesNo','Question') -ne 'Yes'){
+    if($Ask -and [Windows.Forms.MessageBox]::Show("Game found:`r`n$($script:target)`r`n`r`nInstall Clarity now?`r`n`r`nEvery file it replaces is backed up first, and Uninstall puts it all back.",'Clarity','YesNo','Question') -ne 'Yes'){
         Set-Status 'Ready to install' 'Nothing was changed. Press Install when you are ready.';return
     }
     Set-Status 'Installing...' 'This takes a few seconds.'
@@ -434,7 +458,7 @@ function Add-DesktopIcons($files,[string]$desk=[Environment]::GetFolderPath('Des
         $l.Save()
     }
 }
-# Undo takes the icons away again: only the ones that start a file in this game folder.
+# Uninstall takes the icons away again: only the ones that start a file in this game folder.
 function Remove-DesktopIcons([string]$desk=[Environment]::GetFolderPath('DesktopDirectory')){
     $sh=New-Object -ComObject WScript.Shell;$prefix=(Join-Path $script:target 'FFXI-Clarity-multibox')+'\'
     foreach($l in @(Get-ChildItem -LiteralPath $desk -Filter 'FFXI *.lnk' -File -ErrorAction SilentlyContinue)){
@@ -445,7 +469,8 @@ function Remove-DesktopIcons([string]$desk=[Environment]::GetFolderPath('Desktop
 function Offer-DesktopIcons($files){
     $text="Clarity wrote a start file for each account:`r`n`r`n$(($files | ForEach-Object {'    '+$_.BaseName}) -join "`r`n")`r`n`r`nStart the game with these from now on."
     if($script:kind -eq 'Windower'){$text+=' Started from the Windower launcher, Clarity still runs, but Windower console text and key binds can reach the game.'}
-    if($files | Where-Object {$_.Name -like '* - Clarity off.cmd'}){$text+=' An alt started any other way runs WITH Clarity.'}
+    if($script:offProgram){$text+="`r`n`r`nFor your alts: close your launcher, open it with the Clarity off start file and start the alts from it. Then close it, open it the way you always do, and start your main. Windows opened from the Clarity off launcher run without Clarity."}
+    elseif($files | Where-Object {$_.Name -like '* - Clarity off.cmd'}){$text+=' An alt started any other way runs WITH Clarity.'}
     if([Windows.Forms.MessageBox]::Show("$text`r`n`r`nPut them on your desktop as icons?",'Clarity','YesNo','Question') -eq 'Yes'){Add-DesktopIcons $files;$detail.Text+=' The icons are on your desktop.'}
 }
 function Run-GpuTest {
@@ -465,7 +490,7 @@ function Run-GpuTest {
     $neural=@($lines -match '--test: neural.*neural model created').Count -gt 0
     if($pass -and $neural){Set-Status 'Graphics card test passed' 'All frames evaluated and the DLSS 5 neural model was created. You can start the game.';'pass'}
     elseif($pass){Set-Status 'Installed, but the DLSS 5 neural model did not start' 'DLSS itself works. This is usually the wrong nvngx_dlssnr.dll for this card: get the one for your card (Read me, Requirements), press Add NVIDIA files, then Install.';'neural'}
-    else{Set-Status 'Installed, but the graphics card test failed' 'This points at the graphics card, its driver or the two NVIDIA files. See Read me, Troubleshooting. Undo (Restore) puts your files back.';'fail'}
+    else{Set-Status 'Installed, but the graphics card test failed' 'This points at the graphics card, its driver or the two NVIDIA files. See Read me, Troubleshooting. Uninstall puts your files back.';'fail'}
 }
 # Backups of this game folder that have not been put back yet (Restore marks a finished one), newest first.
 function Get-OpenBackups {
@@ -475,10 +500,10 @@ function Get-OpenBackups {
 function Run-Restore([switch]$NoQuestion) {
     if(!$script:target){throw 'Click how you start the game first.'}
     $backups=Get-OpenBackups
-    if(!$backups.Count){throw 'There is no Clarity backup left to undo in this game folder.'}
-    $what=$(if($backups.Count -gt 1){"Install was run $($backups.Count) times here. Undo all of them, newest first?"}else{"Undo the installation from $($backups[0].CreationTime.ToString('g'))?"})
+    if(!$backups.Count){throw 'Clarity is not installed in this game folder: there is nothing to uninstall.'}
+    $what=$(if($backups.Count -gt 1){"Uninstall Clarity? Install was run $($backups.Count) times here; all of them are taken out, newest first."}else{"Uninstall Clarity (installed $($backups[0].CreationTime.ToString('g')))?"})
     if(!$NoQuestion -and [Windows.Forms.MessageBox]::Show("$what`r`n`r`nYour files from before are put back. Close the game first.`r`n`r`n$(($backups | ForEach-Object FullName) -join "`r`n")",'Clarity','YesNo','Question','Button2') -ne 'Yes'){return}
-    Set-Status 'Restoring...' ''
+    Set-Status 'Uninstalling...' ''
     $all=@();$ok=$true
     foreach($b in $backups){
         $r=Invoke-Setup 'Restore' @('-Target',$script:target,'-Backup',$b.FullName)
@@ -486,9 +511,9 @@ function Run-Restore([switch]$NoQuestion) {
         if(!(Test-Path -LiteralPath (Join-Path $b.FullName 'restored.txt'))){$ok=$false;break}
     }
     Show-Lines $all
-    if($ok){try{Remove-DesktopIcons}catch{};$bOpen.Text='Open game folder';Set-Status 'Clarity removed' 'Your files from before the installation are back.'}
-    elseif($all -match 'stopped without writes|Backup belongs to another folder|Backup hash mismatch|Close FFXI'){Set-Status 'Restore stopped' 'This step changed nothing. The reason is in the box below; fix it and press Undo again.'}
-    else{Set-Status 'Restore did not finish' 'Some files may already be back. The reason is in the box below; fix it and press Undo again.'}
+    if($ok){try{Remove-DesktopIcons}catch{};$bOpen.Text='Open game folder';Set-Status 'Clarity uninstalled' 'Your files from before the installation are back.'}
+    elseif($all -match 'stopped without writes|Backup belongs to another folder|Backup hash mismatch|Close FFXI'){Set-Status 'Uninstall stopped' 'This step changed nothing. The reason is in the box below; fix it and press Uninstall again.'}
+    else{Set-Status 'Uninstall did not finish' 'Some files may already be back. The reason is in the box below; fix it and press Uninstall again.'}
 }
 if((Split-Path $PSScriptRoot -Leaf) -like '*-TEST-ONLY'){$form.Text+=' | LOCAL TEST'}
 if(!$TestOnly){$form.Add_Shown({$form.WindowState='Normal';$wa=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea;$form.Location=[Drawing.Point]::new($wa.Left+[int](($wa.Width-$form.Width)/2),$wa.Top+[int](($wa.Height-$form.Height)/2));$form.Activate()});[void]$form.ShowDialog();$form.Dispose()}

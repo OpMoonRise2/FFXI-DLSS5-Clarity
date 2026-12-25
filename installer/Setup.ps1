@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile, [string]$VanaCoreIni, [string]$Ashita)
+param([ValidateSet('Check','Install','Restore')][string]$Action='Check', [string]$Target, [string]$Backup, [ValidateRange(0,8192)][int]$DepthFilter=4096, [switch]$SkipGpuCheck, [switch]$AllowDlaaOnly, [string]$Windower, [ValidateRange(1.1,4.0)][double]$SuperSampling=1.6, [string[]]$OffProfile, [string]$VanaCoreIni, [string]$Ashita, [string[]]$OffProgram)
 $ErrorActionPreference='Stop'
 $targetGiven = ![string]::IsNullOrWhiteSpace($Target)
 if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent($PSScriptRoot).FullName }
@@ -414,6 +414,17 @@ if($Ashita){
         }
     }
 }
+# Launchers without account profiles (PlayOnline, HorizonXI, CatsEyeXI): -OffProgram names the launcher itself (several:
+# separated by |). Its start script opens that launcher with Clarity off, so every game window it starts runs without it.
+function ProgramLabel([string]$exe){$b=[IO.Path]::GetFileNameWithoutExtension($exe);if($b -ieq 'pol'){'PlayOnline'}else{$b}}
+function NeedsAdmin([string]$exe){try{[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe)).Contains('requireAdministrator')}catch{$false}}
+$offPrograms=@()
+foreach($e in @($OffProgram | ForEach-Object {"$_" -split '\|'} | ForEach-Object {CleanPath $_} | Where-Object {$_} | Select-Object -Unique)){
+    if(!(Test-Path -LiteralPath $e -PathType Leaf)){$problems.Add("-OffProgram: there is no $e. Pass the full path of the launcher you start your alts with.")}
+    elseif("$root|$e" -match $cmdBadPath){$problems.Add("-OffProgram: the game folder or $e has a character in its path that a .cmd file cannot carry (& ^ ! % or a double quote). Move or rename that folder, then run Check.cmd again.")}
+    elseif(@($offPrograms | Where-Object {(OffLauncherName (ProgramLabel $_)) -eq (OffLauncherName (ProgramLabel $e))}).Count){$problems.Add("-OffProgram: $e would get the same start script name as another program. Name one launcher only.")}
+    else{$offPrograms+=$e}
+}
 if(!$Windower){$up=Split-Path $root -Parent;if($up -and (Test-Path -LiteralPath (Join-Path $up 'Windower.exe')) -and (Test-Path -LiteralPath (Join-Path $up 'settings.xml'))){$Windower=$up}}
 if($Windower -and !(Test-Path -LiteralPath $Windower -PathType Container)){$problems.Add("-Windower `"$Windower`" is not a folder. Pass the folder that holds Windower.exe and settings.xml (for example -Windower `"D:\Games\Windower4`").");$Windower=$null}
 if($Windower){
@@ -579,7 +590,8 @@ if($win){
     foreach($n in $win.Off){Write-Output "Windower profile '$n': Clarity off. Install writes FFXI-Clarity-multibox\$(OffLauncherName $n); start that profile with it (its settings.xml values are left as they are)."}
 }
 foreach($n in $ashitaOff){Write-Output "Ashita profile '$n': Clarity off. Install writes FFXI-Clarity-multibox\$(OffLauncherName $n); start that account with it. Your other Ashita profiles keep Clarity on."}
-if((($win -and $win.Off.Count) -or $ashitaOff.Count) -and (ReadText (SafePath $root 'ReShade.ini')) -match '(?im)^\s*BasePath\s*='){Write-Output "WARNING: ReShade.ini sets [INSTALL] BasePath, which ReShade reads before RESHADE_BASE_PATH_OVERRIDE: the Clarity-off launchers will not switch anything off. Remove that BasePath line to use them."}
+foreach($e in $offPrograms){Write-Output "Launcher $(Split-Path $e -Leaf): Install writes FFXI-Clarity-multibox\$(OffLauncherName (ProgramLabel $e)). Opened with it, every game window that launcher starts runs without Clarity; opened the usual way, with Clarity."}
+if((($win -and $win.Off.Count) -or $ashitaOff.Count -or $offPrograms.Count) -and (ReadText (SafePath $root 'ReShade.ini')) -match '(?im)^\s*BasePath\s*='){Write-Output "WARNING: ReShade.ini sets [INSTALL] BasePath, which ReShade reads before RESHADE_BASE_PATH_OVERRIDE: the Clarity-off launchers will not switch anything off. Remove that BasePath line to use them."}
 if($retail){
     if($vana){
         Write-Output 'VanaCore: Clarity works only while the renderer is DirectX 8. Run Restore before you go back to DirectX 12, 11 or 9.'
@@ -691,7 +703,7 @@ function Fill-Launcher([string]$template,[string[]]$values){
     if($text -match '[^\x00-\x7F]'){$text=$text -replace '^@echo off\r\n',"@echo off`r`nchcp 65001 >nul`r`n"}
     return ($text + "`r`n")
 }
-function New-OffLauncher([string]$exe,[string]$profile,[switch]$Ashita) {
+function New-OffLauncher([string]$exe,[string]$profile,[switch]$Ashita,[switch]$Program) {
     # Windower and Ashita-cli require elevation. Set the per-process overrides only on the far side of UAC.
     # Windower takes the profile as -p="name", Ashita-cli as the name of its boot file.
     if ($exe -match $cmdBadPath -or $profile -match $cmdBadName) {throw 'Invalid batch launcher path or profile.'}
@@ -715,7 +727,9 @@ echo Run Install.cmd again from the Clarity package to write the start scripts a
 pause
 exit /b 2
 '@
-    return (Fill-Launcher $template @($exe,$(if($Ashita){"`"$profile.ini`""}else{"-p=`"$profile`""}),(Split-Path $exe -Leaf)))
+    # A launcher that does not ask for administrator rights itself is started as it is: no administrator prompt is added.
+    if($Program -and !(NeedsAdmin $exe)){$template=$template -replace '(?s)set "CLARITY_ENTRY=.*?if not "%errorlevel%"=="0" exit /b 1\r?\n',''}
+    return (Fill-Launcher $template @($exe,$(if($Program){''}elseif($Ashita){"`"$profile.ini`""}else{"-p=`"$profile`""}),(Split-Path $exe -Leaf)))
 }
 
 # Windower main: a plain .cmd that starts the profile with ReShade's keyboard and mouse hooks off (stock ReShade's
@@ -745,6 +759,7 @@ exit /b 2
     return (Fill-Launcher $template @($exe,$profile,(Split-Path $exe -Parent)))
 }
 
+foreach($e in $offPrograms){$changes["FFXI-Clarity-multibox\$(OffLauncherName (ProgramLabel $e))"]=@{Text=(New-OffLauncher $e '' -Program)}}
 foreach($n in $ashitaOff){$changes["FFXI-Clarity-multibox\$(OffLauncherName $n)"]=@{Text=(New-OffLauncher (Join-Path $ashitaDir 'Ashita-cli.exe') $n -Ashita)}}
 if($win){
     foreach($n in $win.Off){

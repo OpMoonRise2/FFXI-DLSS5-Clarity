@@ -762,4 +762,15 @@ $chk = (& $setup -Action Check -Target $ax -Ashita $ash -OffProfile 'nope') -joi
 Assert ($chk -match "NEEDED: -OffProfile `"nope`" is not an Ashita profile" -and $chk -match "'alt'") 'ashita multibox: an unknown profile is refused and the real names listed'
 $chk = (& $setup -Action Check -Target $ax -Ashita "$root\no ashita here" -OffProfile 'alt') -join "`n"
 Assert ($chk -match 'NEEDED: No Ashita-cli\.exe in ') 'ashita multibox: a folder without Ashita-cli.exe is refused'
+# Launchers without account profiles: -OffProgram writes a start script for the launcher itself.
+$px = Fixture 'off program'; $la = Join-Path $root 'launchers'; [void][IO.Directory]::CreateDirectory($la)
+[IO.File]::WriteAllText("$la\Some-Launcher.exe", 'plain program'); [IO.File]::WriteAllText("$la\pol.exe", '<requestedExecutionLevel level="requireAdministrator"/>')
+$chk = (& $setup -Action Check -Target $px -OffProgram "$la\Some-Launcher.exe|$la\pol.exe") -join "`n"
+Assert ($chk -notmatch 'NEEDED' -and $chk -match 'Launcher Some-Launcher\.exe: Install writes FFXI-Clarity-multibox\\Start Some-Launcher - Clarity off\.cmd' -and $chk -match 'Start PlayOnline - Clarity off\.cmd') 'off program: Check names the start scripts'
+& $setup -Action Install -Target $px -OffProgram "$la\Some-Launcher.exe|$la\pol.exe" | Out-Null
+$plain = Get-Content -Raw -LiteralPath "$px\FFXI-Clarity-multibox\Start Some-Launcher - Clarity off.cmd"; $admin = Get-Content -Raw -LiteralPath "$px\FFXI-Clarity-multibox\Start PlayOnline - Clarity off.cmd"
+Assert ($plain.Contains('"%~dp0Run-ClarityOff.cmd" "' + "$la\Some-Launcher.exe" + '"') -and !$plain.Contains('RunAs') -and $plain.Contains('goto missing')) 'off program: a launcher that needs no administrator rights is started without an administrator prompt'
+Assert ($admin.Contains('"%~dp0Run-ClarityOff.cmd" "' + "$la\pol.exe" + '"') -and $admin.Contains('-Verb RunAs') -and $admin.IndexOf('-Verb RunAs') -lt $admin.IndexOf('Run-ClarityOff.cmd" "')) 'off program: a launcher that runs as administrator is raised first'
+$chk = (& $setup -Action Check -Target $px -OffProgram "$la\nope.exe") -join "`n"
+Assert ($chk -match 'NEEDED: -OffProgram: there is no ') 'off program: a missing launcher is refused'
 'All installer tests passed.'
