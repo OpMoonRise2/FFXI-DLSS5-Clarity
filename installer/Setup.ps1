@@ -376,7 +376,10 @@ $win=$null
 # sets it to a folder with no effects and no add-ons (so no DLSS feed and no helper). Install writes one
 # "Start <profile> - Clarity off.cmd" per named profile. Those profiles are left out of the settings.xml changes and
 # of the one-3D-size rule below, because ReShade's depth filter only matters where the effects run.
-$offNames=@($OffProfile | ForEach-Object {"$_" -split ','} | ForEach-Object {$_.Trim()} | Where-Object {$_} | Select-Object -Unique)
+# Names are separated by commas, as the README shows. The setup window separates them with | instead (a profile name
+# can hold a comma, never a |), and one | anywhere means: split on | only.
+$offSplit=$(if(@($OffProfile | Where-Object {"$_".Contains('|')}).Count){'\|'}else{','})
+$offNames=@($OffProfile | ForEach-Object {"$_" -split $offSplit} | ForEach-Object {$_.Trim()} | Where-Object {$_} | Select-Object -Unique)
 $offStarts=@()
 # Where Windower starts a profile's <executable> (pol.exe when unset), in the launcher's own order: the path as
 # given, then beside Windower, then the PlayOnline install folder from the registry (retail).
@@ -423,7 +426,7 @@ foreach($e in @($OffProgram | ForEach-Object {"$_" -split '\|'} | ForEach-Object
     if(!(Test-Path -LiteralPath $e -PathType Leaf)){$problems.Add("-OffProgram: there is no $e. Pass the full path of the launcher you start your alts with.")}
     elseif("$root|$e" -match $cmdBadPath){$problems.Add("-OffProgram: the game folder or $e has a character in its path that a .cmd file cannot carry (& ^ ! % or a double quote). Move or rename that folder, then run Check.cmd again.")}
     elseif(@($offPrograms | Where-Object {(OffLauncherName (ProgramLabel $_)) -eq (OffLauncherName (ProgramLabel $e))}).Count){$problems.Add("-OffProgram: $e would get the same start script name as another program. Name one launcher only.")}
-    else{$offPrograms+=$e}
+    else{$offPrograms+=(Resolve-Path -LiteralPath $e).Path}
 }
 if(!$Windower){$up=Split-Path $root -Parent;if($up -and (Test-Path -LiteralPath (Join-Path $up 'Windower.exe')) -and (Test-Path -LiteralPath (Join-Path $up 'settings.xml'))){$Windower=$up}}
 if($Windower -and !(Test-Path -LiteralPath $Windower -PathType Container)){$problems.Add("-Windower `"$Windower`" is not a folder. Pass the folder that holds Windower.exe and settings.xml (for example -Windower `"D:\Games\Windower4`").");$Windower=$null}

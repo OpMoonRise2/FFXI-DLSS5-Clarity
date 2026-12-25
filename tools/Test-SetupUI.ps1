@@ -31,7 +31,7 @@ try {
     Fill-Choice 'Main account (Clarity on)' @($wp | ForEach-Object { Show-Name $_.Name }) $null; Sync-Profiles
     Assert ($script:target -eq $game -and $off.Items.Count -eq 1 -and $off.Items[0] -eq 'Alt One') 'Windower: only profiles on the same game are offered as alts'
     $off.SetItemChecked(0, $true)
-    Assert ((Get-SetupArgs) -join '|' -eq "-Target|$game|-Windower|$w|-OffProfile|Alt One") 'Windower: target, Windower folder and the ticked alt are passed'
+    Assert ((Get-SetupArgs) -join '|' -eq "-Target|$game|-Windower|$w|-OffProfile|Alt One|") 'Windower: target, Windower folder and the ticked alt are passed'
     # A real Check and Install through the window's own runner (the GPU check is skipped: fixtures have no card).
     $script:kind = 'Ashita'; $script:extra = @('-SkipGpuCheck'); $off.Items.Clear()
     $r = Invoke-Setup 'Check' (Get-SetupArgs)
@@ -87,7 +87,7 @@ try {
     Fill-Choice 'Main account (Clarity on)' @($script:profiles | ForEach-Object Name) 'main'; Sync-Profiles
     Assert ($script:target -eq $g2 -and (@($off.Items) -join '|') -eq 'alt one|alt2' -and $off.Visible -eq $offLabel.Visible) 'Ashita: the other profiles on the same game are offered as alts'
     $off.SetItemChecked(0, $true); $script:extra = @('-SkipGpuCheck')
-    Assert ((Get-SetupArgs) -join '|' -eq "-Target|$g2|-Ashita|$a2|-OffProfile|alt one|-SkipGpuCheck") 'Ashita: target, Ashita folder and the ticked alt are passed'
+    Assert ((Get-SetupArgs) -join '|' -eq "-Target|$g2|-Ashita|$a2|-OffProfile|alt one||-SkipGpuCheck") 'Ashita: target, Ashita folder and the ticked alt are passed'
     $stale = "$g2\FFXI-Clarity-multibox\Start alt2 - Clarity off.cmd"; $off.SetItemChecked(1, $true); Run-Install -NoTest; $off.SetItemChecked(1, $false); Start-Sleep -Milliseconds 2500
     Assert (Test-Path -LiteralPath $stale) 'Ashita: two ticked alts get two start files'
     Run-Install -NoTest

@@ -773,4 +773,9 @@ Assert ($plain.Contains('"%~dp0Run-ClarityOff.cmd" "' + "$la\Some-Launcher.exe" 
 Assert ($admin.Contains('"%~dp0Run-ClarityOff.cmd" "' + "$la\pol.exe" + '"') -and $admin.Contains('-Verb RunAs') -and $admin.IndexOf('-Verb RunAs') -lt $admin.IndexOf('Run-ClarityOff.cmd" "')) 'off program: a launcher that runs as administrator is raised first'
 $chk = (& $setup -Action Check -Target $px -OffProgram "$la\nope.exe") -join "`n"
 Assert ($chk -match 'NEEDED: -OffProgram: there is no ') 'off program: a missing launcher is refused'
+[IO.File]::WriteAllLines("$ash\config\boot\a,b.ini", @('[ashita.boot]', 'file = x'))
+$chk = (& $setup -Action Check -Target $ax -Ashita $ash -OffProfile 'a,b|alt|') -join "`n"
+Assert ($chk -notmatch 'NEEDED' -and $chk -match "Ashita profile 'a,b': Clarity off" -and $chk -match "Ashita profile 'alt': Clarity off") 'multibox: names separated by | (the setup window) may hold a comma'
+Push-Location $la; try { $chk = (& $setup -Action Check -Target $px -OffProgram '.\Some-Launcher.exe') -join "`n" } finally { Pop-Location }
+Assert ($chk -notmatch 'NEEDED' -and $chk -match 'Launcher Some-Launcher\.exe') 'off program: a relative path is accepted'
 'All installer tests passed.'

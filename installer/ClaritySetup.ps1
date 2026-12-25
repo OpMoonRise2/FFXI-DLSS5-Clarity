@@ -226,7 +226,7 @@ function Pick-Profile([string]$what){
     Pick-One "Which $what do you play on with Clarity?" @($script:profiles | ForEach-Object {"$(Show-Name $_.Name)     ($($_.Folder))"})
 }
 function Choose($k){
-    $script:kind=$k;$script:target=$null;$script:winDir=$null;$script:ashDir=$null;$script:profiles=@();$script:multibox=$false;$script:offProgram=$null;$script:extra=@($script:extra | Where-Object {$_ -eq '-SkipGpuCheck'});$off.Items.Clear();$folderBox.Text=''
+    $script:kind=$k;$script:target=$null;$script:winDir=$null;$script:ashDir=$null;$script:profiles=@();$script:multibox=$false;$script:offProgram=$null;$script:extra=@($script:extra | Where-Object {$_ -eq '-SkipGpuCheck'});$off.Items.Clear();$folderBox.Text='';$bOpen.Text='Open game folder';$offLabel.Visible=$off.Visible=$false;Set-Step 0;Set-Status '' '';Show-Lines @()
     switch($k){
         'Retail'{
             $f=Get-RetailFolder
@@ -323,7 +323,7 @@ function Start-Flow {
         if($a -ne 'Yes'){Set-Status 'Clarity is installed here' 'Nothing was changed. Press Uninstall to take it out, or Install to install it again.';return}
     }
     $a=[Windows.Forms.MessageBox]::Show("Game found:`r`n$($script:target)`r`n`r`nDo you play more than one account at the same time on this PC (multiboxing)?`r`n`r`nYes: you choose which accounts run without Clarity.`r`nNo: Clarity is installed now. Every file it replaces is backed up first, and Uninstall puts it all back.",'Clarity','YesNoCancel','Question')
-    if($a -eq 'Cancel'){Set-Status "$($script:kind): ready" 'Nothing was changed. Press Install when you are ready.';return}
+    if($a -eq 'Cancel'){Set-Status "$($script:kind): nothing was changed" 'Click your launcher again when you are ready. (The Install button installs for one account, without the multiboxing choice.)';return}
     if($a -eq 'Yes'){
         if($off.Items.Count){
             $script:multibox=$true;$offLabel.Visible=$off.Visible=$true
@@ -346,12 +346,12 @@ function Get-SetupArgs {
     if($script:kind -eq 'Windower'){
         $a+=@('-Windower',$script:winDir)
         $names=@($off.CheckedItems | ForEach-Object {"$_"})
-        if($names.Count){$a+=@('-OffProfile',($names -join ','))}
+        if($names.Count){$a+=@('-OffProfile',(($names -join '|')+'|'))}
     }
     if($script:offProgram){$a+=@('-OffProgram',$script:offProgram)}
     if($script:kind -eq 'Ashita' -and $script:ashDir){
         $names=@($off.CheckedItems | ForEach-Object {"$_"})
-        if($names.Count){$a+=@('-Ashita',$script:ashDir,'-OffProfile',($names -join ','))}
+        if($names.Count){$a+=@('-Ashita',$script:ashDir,'-OffProfile',(($names -join '|')+'|'))}
     }
     if($script:kind -eq 'VanaCore' -and $choice.Visible -and $choice.SelectedIndex -ge 0){$a+=@('-VanaCoreIni',[string]$choice.SelectedItem)}
     $a+$script:extra
@@ -467,10 +467,11 @@ function Run-InstallSteps([switch]$Ask,[switch]$NoTest){
     foreach($old in @(Get-StartFiles | Where-Object {$_.LastWriteTime -lt $since -and $_.Name -match '^Start .+ - Clarity (on|off)\.cmd$'})){try{Remove-Item -LiteralPath $old.FullName -Force}catch{}}
     try{Remove-DesktopIcons -OnlyBroken}catch{}
     $starts=@(Get-StartFiles | Where-Object {$_.LastWriteTime -ge $since})
-    $how=$(if($starts.Count){'Start your accounts with the Start files (press Open start files).'}else{'Start the game the way you always do.'})
+    $how=$(if(!$starts.Count){'Start the game the way you always do.'}elseif($starts | Where-Object {$_.Name -like '* - Clarity on.cmd'}){'Start your accounts with the Start files (press Open start files).'}else{'Start your alts with the Clarity off Start files (press Open start files), and your main the way you always do.'})
     if($starts.Count){$bOpen.Text='Open start files'}
     Set-Step 75
-    $result=$(if($NoTest){'skipped'}else{Run-GpuTest})
+    # Clarity is installed at this point: a test that cannot run must not read as a failed installation.
+    $result=$(if($NoTest){'skipped'}else{try{Run-GpuTest}catch{Set-Status 'Clarity is installed, but the graphics card test could not run' "$($_.Exception.Message) Press Test graphics card to try again. $how";'error'}})
     if($result -eq 'pass'){Set-Step 100;Set-Status 'All done' "Clarity is installed and your graphics card passed the test. $how"}
     elseif($result -eq 'skipped'){Set-Step 100;Set-Status 'Clarity installed' $how}
     if($result -eq 'pass' -and !$TestOnly){Show-Finish $starts}
@@ -579,15 +580,16 @@ function Run-Restore([switch]$NoQuestion) {
     $what=$(if($backups.Count -gt 1){"Uninstall Clarity? Install was run $($backups.Count) times here; all of them are taken out, newest first."}else{"Uninstall Clarity (installed $($backups[0].CreationTime.ToString('g')))?"})
     if(!$NoQuestion -and [Windows.Forms.MessageBox]::Show("$what`r`n`r`nYour files from before are put back. Close the game first.`r`n`r`n$(($backups | ForEach-Object FullName) -join "`r`n")",'Clarity','YesNo','Question','Button2') -ne 'Yes'){return}
     Set-Status 'Uninstalling...' ''
-    $all=@();$ok=$true
+    $all=@();$ok=$true;$done=0
     foreach($b in $backups){
         $r=Invoke-Setup 'Restore' @('-Target',$script:target,'-Backup',$b.FullName)
         $all+=@($r.Lines | Where-Object {$_ -notmatch '^NOTE: Install was run more than once'})
         if(!(Test-Path -LiteralPath (Join-Path $b.FullName 'restored.txt'))){$ok=$false;break}
+        $done++
     }
     Show-Lines $all
     if($ok){try{Remove-DesktopIcons}catch{};$bOpen.Text='Open game folder';Set-Status 'Clarity uninstalled' 'Your files from before the installation are back.'}
-    elseif($all -match 'stopped without writes|Backup belongs to another folder|Backup hash mismatch|Close FFXI'){Set-Status 'Uninstall stopped' 'This step changed nothing. The reason is in the box below; fix it and press Uninstall again.'}
+    elseif($all -match 'stopped without writes|Backup belongs to another folder|Backup hash mismatch|Close FFXI'){Set-Status 'Uninstall stopped' $(if($done){"$done of $($backups.Count) installation runs were taken out; the next one changed nothing. The reason is in the box below; fix it and press Uninstall again."}else{'This step changed nothing. The reason is in the box below; fix it and press Uninstall again.'})}
     else{Set-Status 'Uninstall did not finish' 'Some files may already be back. The reason is in the box below; fix it and press Uninstall again.'}
 }
 if((Split-Path $PSScriptRoot -Leaf) -like '*-TEST-ONLY'){$form.Text+=' | LOCAL TEST'}
