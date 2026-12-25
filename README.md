@@ -126,7 +126,7 @@ for the settings menus.
 <details><summary>Without the window (command line)</summary>
 
 1. Extract the `FFXI-DLSS5-Clarity-<version>` folder **directly inside** your client's `bootloader` folder, e.g.
-   `Ashita\bootloader\FFXI-DLSS5-Clarity-1.3.9\` (Windower: the folder your profile starts the game from; retail: the
+   `Ashita\bootloader\FFXI-DLSS5-Clarity-1.4\` (Windower: the folder your profile starts the game from; retail: the
    PlayOnline folder holding `pol.exe`).
 2. Put the two NVIDIA DLLs in its `Dependencies\` folder. You can skip this if your `bootloader\host64\` already
    has them; a file you put in `Dependencies\` replaces a different one in `host64\` (backed up).
@@ -174,8 +174,8 @@ Retail works when started straight from PlayOnline or Steam (played on Steam ret
 terms for the official servers prohibit third-party tools that modify the client: see the notice at the top.
 
 1. Close FFXI and PlayOnline. Extract the package into the PlayOnline folder that holds `pol.exe`, for example
-   `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.9\` or, on Steam,
-   `...\steamapps\common\FFXINA\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.9\`.
+   `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.4\` or, on Steam,
+   `...\steamapps\common\FFXINA\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.4\`.
 2. Run `Check.cmd`, then `Install.cmd`, as in [Install](#install). It recognises the PlayOnline folder (from
    the registry, or the `FINAL FANTASY XI` folder beside it) and says so.
 
@@ -234,7 +234,7 @@ Windower 4 works on private servers and on retail. Close the Windower launcher a
   Windower folder it is found by itself: run `Check.cmd` and `Install.cmd` as usual. Otherwise pass Windower's
   folder: `Install.cmd -Windower "D:\Games\Windower4"`.
 - **Retail:** your profile starts `pol.exe`, so extract the package into the PlayOnline folder that holds it
-  (for example `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.3.9\`)
+  (for example `C:\Program Files (x86)\PlayOnline\SquareEnix\PlayOnlineViewer\FFXI-DLSS5-Clarity-1.4\`)
   and pass Windower's folder: `Check.cmd -Windower "C:\Windower4"`, then `Install.cmd -Windower "C:\Windower4"`.
   The installer finds `pol.exe` the way Windower does (beside Windower, then PlayOnline's install folder).
 
@@ -432,7 +432,7 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
 
 ## Changes
 
-- **1.3.9** Replaces 1.3.4 to 1.3.8. Built on the 1.3.3 installer scripts: no Clarity Setup `.exe`, no launcher
+- **1.4** Replaces 1.3.4 to 1.3.8. Built on the 1.3.3 installer scripts: no Clarity Setup `.exe`, no launcher
   program, and no desktop shortcut unless you ask for one. Install is the clickable window `Clarity Setup.cmd` (a plain
   script), or `Check.cmd`, `Install.cmd`, `Test.cmd` as before; see [Install](#install).
   - **VanaCore on DirectX 8** (see [VanaCore](#vanacore-directx-8)).
@@ -456,7 +456,7 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
     GPU allocation fails, the GPU memory budget is checked before the neural model starts, and Ctrl+Shift+F1-F6 only
     act on the focused game window or its helper. Every other binary is the 1.3.3 file.
   - ReShade's first-run tutorial banner is turned off on install.
-- **1.3.4** (withdrawn; its multiboxing is part of 1.3.9): **multiboxing.**
+- **1.3.4** (withdrawn; its multiboxing is part of 1.4): **multiboxing.**
   Requested by a retail multiboxer: Clarity on the main window, off on the alts, from one PlayOnline folder.
   - New `FFXI-Clarity-multibox\Run-ClarityOff.cmd` starts a launcher so the game windows it opens run without
     Clarity (no effects, no add-ons, no helper), through ReShade's `RESHADE_BASE_PATH_OVERRIDE`. Nothing on disk
@@ -601,7 +601,7 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
 - DLL: `git clone -b ffxi-clarity --recurse-submodules https://github.com/OpMoonRise2/OptiScaler_DLSSNR`,
   then build `OptiScaler.sln` Release x64 (VS 2022+/v143 or v145). Output `x64\Release\OptiScaler.dll`
   becomes `host64\winmm.dll`. The shipped `winmm.dll` is built from commit `afefee69` (the `v1.2.1-ffxi` source
-  plus the memory fixes of 1.3.9: a memory check before a new model is made, cleanup of scratch buffers, hotkeys
+  plus the memory fixes of 1.4: a memory check before a new model is made, cleanup of scratch buffers, hotkeys
   only while the game or helper window is active). `manifest.json` in the package names the commit. The shipped `nvngx.dll_dlssnr.dll` is the unmodified
   forwarder from [Dagherbou's release `v0.2.0-patch1`](https://github.com/Dagherbou/OptiScaler_DLSSNR/releases/tag/v0.2.0-patch1).
 - Release zip: `tools\Build-Release.ps1 -StackDir <working, played-on bootloader>`. It refuses to build unless

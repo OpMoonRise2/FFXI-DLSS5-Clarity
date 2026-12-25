@@ -95,7 +95,7 @@ try {
     $lnk = "$desk\FFXI alt one - Clarity off.lnk"
     $mainLnk = (New-Object -ComObject WScript.Shell).CreateShortcut("$desk\FFXI main - Clarity on.lnk")
     Assert ((Test-Path -LiteralPath $lnk) -and (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath -eq $start -and $made.Count -eq 2 -and $mainLnk.TargetPath -eq "$a2\Ashita-cli.exe" -and $mainLnk.Arguments -eq '"main.ini"') 'desktop shortcuts, when asked for: the main Ashita profile and the alt start file'
-    Assert ($form.Text -like 'Clarity 1.3.9*' -and $bar.Value -eq 100 -and $linkLogs.Text -match 'logs') 'the window shows its version, a finished progress bar and the problem report link'
+    Assert ($form.Text -like 'Clarity 1.4*' -and $bar.Value -eq 100 -and $linkLogs.Text -match 'logs') 'the window shows its version, a finished progress bar and the problem report link'
     [IO.File]::WriteAllText("$desk\FFXI mine.lnk", 'not ours'); Remove-DesktopIcons $desk
     Assert (!(Test-Path -LiteralPath $lnk) -and !(Test-Path -LiteralPath "$desk\FFXI main - Clarity on.lnk") -and (Test-Path -LiteralPath "$desk\FFXI mine.lnk")) 'Undo removes only the icons that start this game folder''s start files'
     Run-Restore -NoQuestion
