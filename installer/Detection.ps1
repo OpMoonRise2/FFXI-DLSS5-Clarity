@@ -67,3 +67,32 @@ function Get-Choices($file){
     $inis=@(Get-ChildItem -LiteralPath $dir -File | Where-Object {$_.Name -match '^vanacore\..+\.ini$' -and $_.Name -ne 'vanacore.example.ini'} | ForEach-Object Name | Sort-Object)
     if($inis.Count){$inis}elseif([IO.File]::Exists("$dir\vanacore.ini")){'vanacore.ini'}else{''}
 }
+
+# The person at the keyboard. Started "as administrator" from a Windows account that is not one, Windows asks for an
+# administrator's password and runs the program as THAT account: its Desktop, Downloads and AppData are then the
+# wrong place to look for the game and to put a shortcut or the support zip. This gives the folders of the account
+# whose desktop is on screen (the owner of explorer.exe in this session; the console user where there is none).
+# Other is $true only when that is a different account from the one this program runs as.
+function Get-DeskUser {
+    $me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $r=@{Other=$false;Name=$env:USERNAME;Home=$env:USERPROFILE;Local=$env:LOCALAPPDATA;Desktop=[Environment]::GetFolderPath('DesktopDirectory');Documents=[Environment]::GetFolderPath('MyDocuments');Downloads=$(if($env:USERPROFILE){Join-Path $env:USERPROFILE 'Downloads'})}
+    try{
+        $sid=$null
+        $ex=@(Get-CimInstance Win32_Process -Filter "Name='explorer.exe' AND SessionId=$([Diagnostics.Process]::GetCurrentProcess().SessionId)" -ErrorAction Stop) | Select-Object -First 1
+        if($ex){$sid=(Invoke-CimMethod -InputObject $ex -MethodName GetOwnerSid -ErrorAction Stop).Sid}
+        if(!$sid){$n=(Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName;if($n){$sid=([Security.Principal.NTAccount]$n).Translate([Security.Principal.SecurityIdentifier]).Value}}
+        if(!$sid -or $sid -eq $me){return $r}
+        $prof=[Environment]::ExpandEnvironmentVariables([string](Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -ErrorAction Stop).ProfileImagePath)
+        if(!$prof -or ![IO.Directory]::Exists($prof)){return $r}
+        # That account's own folder settings, read unexpanded: %USERPROFILE% in them is theirs, not this program's.
+        # A Desktop or Documents folder that OneDrive moved (OneDrive\Desktop) is named here.
+        $folders=@{}
+        try{
+            $k=[Microsoft.Win32.Registry]::Users.OpenSubKey("$sid\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders")
+            if($k){foreach($v in 'Desktop','Personal','Local AppData','{374DE290-123F-4565-9164-39C4925E467B}'){$x=[string]$k.GetValue($v,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames);if($x){$folders[$v]=[Environment]::ExpandEnvironmentVariables(($x -ireplace '%USERPROFILE%',$prof.Replace('$','$$')))}};$k.Close()}
+        }catch{}
+        $pick={param($v,$usual) $p=$folders[$v];if($p -and $p -notmatch '%' -and [IO.Directory]::Exists($p)){$p}else{Join-Path $prof $usual}}
+        $r=@{Other=$true;Name=(Split-Path $prof -Leaf);Home=$prof;Local=(& $pick 'Local AppData' 'AppData\Local');Desktop=(& $pick 'Desktop' 'Desktop');Documents=(& $pick 'Personal' 'Documents');Downloads=(& $pick '{374DE290-123F-4565-9164-39C4925E467B}' 'Downloads')}
+    }catch{}
+    $r
+}

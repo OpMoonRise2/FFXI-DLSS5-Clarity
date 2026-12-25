@@ -97,11 +97,12 @@ dgVoodoo's licence only allows shipping it with a mod for a particular game. For
 3. Click how you start the game: **Retail**, **Ashita**, **Windower**, **HorizonXI** or **VanaCore**. Phoenix and most
    private servers start with Ashita; CatsEyeXI starts with VanaCore. Clarity finds the game on your PC. If you have
    it more than once it shows a list to pick from, and if it finds nothing it asks for the folder.
-4. It asks **"Do you play more than one account at the same time?"**, whichever launcher you clicked.
+4. It asks **"Do you play more than one account at the same time?"** (not on HorizonXI, which allows one account
+   per player: there it asks only whether to install).
    - **No:** Clarity is installed.
    - **Yes, on Ashita or Windower:** choose your main account, tick your alts (they run without Clarity) and press
      **Install**.
-   - **Yes, on Retail, HorizonXI or VanaCore / CatsEyeXI:** these launchers have no account list to tick, so Clarity
+   - **Yes, on Retail or VanaCore / CatsEyeXI:** these launchers have no account list to tick, so Clarity
      writes one start file that opens your launcher with Clarity off. Open the launcher with it to start your alts,
      then close it and open it the usual way for your main.
 5. Clarity installs, then tests your graphics card. "All done" means you can play.
@@ -330,7 +331,7 @@ Either way the installer writes `FFXI-Clarity-multibox\Start alt - Clarity off.c
 it; start your main the way you always do. The start file asks for administrator rights first, because Ashita does,
 and Windows drops the off setting at Ashita's own administrator prompt otherwise.
 
-**Retail PlayOnline, HorizonXI, CatsEyeXI.** Accounts are not profiles of these launchers, so the launcher itself gets the
+**Retail PlayOnline, CatsEyeXI.** Accounts are not profiles of these launchers, so the launcher itself gets the
 start file: answer Yes in `Clarity Setup.cmd`, or from the command line
 
 ```
@@ -459,8 +460,11 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
   - **Last page:** a tick box for a desktop shortcut that starts the game, and one to start the game right away.
     If the game is still open the window waits for you to close it, and a folder Windows protects gets an offer to
     start again as administrator.
-  - **Multiboxing on Retail, HorizonXI and CatsEyeXI:** a start file that opens the launcher with Clarity off
-    (`-OffProgram`).
+  - **Multiboxing on Retail and CatsEyeXI:** a start file that opens the launcher with Clarity off
+    (`-OffProgram`). HorizonXI gets no multiboxing question: the server allows one account per player.
+  - **Separate administrator account:** started as administrator from a Windows account that is not one, Clarity
+    Setup still looks for the game in your own folders (OneDrive included) and puts the desktop shortcut and the
+    support zip on your desktop, not the administrator's.
   - **Multiboxing on Ashita:** tick the alts in the window (or `-Ashita <folder> -OffProfile "alt"`); each gets a
     `Start <profile> - Clarity off.cmd`.
   - **Multiboxing:** Clarity on the main, off on the alts (`-OffProfile`, `Run-ClarityOff.cmd`); the alt start script

@@ -11,6 +11,9 @@ trap{[void][Windows.Forms.MessageBox]::Show("Clarity Setup could not start.`r`n`
 # This script sits in the package's Files folder; the documents and the command-line files are in folders beside it.
 $pkgRoot=Split-Path $PSScriptRoot -Parent
 $setup=Join-Path $PSScriptRoot 'Setup.ps1'
+# Whose desktop this is: not this program's own account when it was started as another, administrator account.
+. (Join-Path $PSScriptRoot 'Detection.ps1')
+$script:desk=Get-DeskUser
 $script:kind=$null;$script:target=$null;$script:extra=@();$script:winDir=$null;$script:ashDir=$null;$script:profiles=@();$script:multibox=$false;$script:offProgram=$null
 
 # ---------- finding the game folder (reads only) ----------
@@ -53,7 +56,7 @@ function Find-Installs([string]$file){
     $add={param($d) if($d -and !@($found | Where-Object {$_ -ieq $d}).Count){$found.Add($d)}}
     try{
         $sh=New-Object -ComObject WScript.Shell
-        $places=@('DesktopDirectory','CommonDesktopDirectory','StartMenu','CommonStartMenu' | ForEach-Object {[Environment]::GetFolderPath($_)} | Where-Object {$_ -and (Test-Path -LiteralPath $_)})
+        $places=@(@('DesktopDirectory','CommonDesktopDirectory','StartMenu','CommonStartMenu' | ForEach-Object {[Environment]::GetFolderPath($_)})+$(if($script:desk.Other){@($script:desk.Desktop,(Join-Path $script:desk.Home 'AppData\Roaming\Microsoft\Windows\Start Menu'))}) | Where-Object {$_ -and (Test-Path -LiteralPath $_)} | Select-Object -Unique)
         foreach($l in @($places | ForEach-Object {Get-ChildItem -LiteralPath $_ -Filter '*.lnk' -Recurse -File -ErrorAction SilentlyContinue})){
             try{$t=$sh.CreateShortcut($l.FullName).TargetPath}catch{continue}
             if($t -and [IO.Path]::GetFileName($t) -ieq $file -and (Test-Path -LiteralPath $t)){& $add (Split-Path $t).TrimEnd('\')}
@@ -61,6 +64,7 @@ function Find-Installs([string]$file){
     }catch{}
     $until=(Get-Date).AddSeconds(8)
     $drives=@([IO.DriveInfo]::GetDrives() | Where-Object {$_.DriveType -eq 'Fixed' -and $_.IsReady} | ForEach-Object {$_.RootDirectory.FullName})
+    if($script:desk.Other){foreach($d in (Search-Tree @($script:desk.Home,$script:desk.Local) 3 $file $until)){& $add $d}}
     foreach($d in (Search-Tree @($env:USERPROFILE,$env:LOCALAPPDATA) 3 $file $until)){& $add $d}
     foreach($d in (Search-Tree @($env:ProgramFiles,${env:ProgramFiles(x86)}) 2 $file $until)){& $add $d}
     foreach($d in (Search-Tree $drives 4 $file $until)){& $add $d}
@@ -262,7 +266,7 @@ function Choose($k){
         }
         'HorizonXI'{
             $d=Find-Above 'horizon-loader.exe'
-            if(!$d){$usual=Join-Path $env:LOCALAPPDATA 'HorizonXI\Game\bootloader';if(Test-Path -LiteralPath (Join-Path $usual 'horizon-loader.exe')){$d=$usual}}
+            if(!$d){foreach($l in @($script:desk.Local,$env:LOCALAPPDATA | Select-Object -Unique)){$usual=Join-Path $l 'HorizonXI\Game\bootloader';if(!$d -and (Test-Path -LiteralPath (Join-Path $usual 'horizon-loader.exe'))){$d=$usual}}}
             if(!$d){$d=Find-Game 'horizon-loader.exe' 'HorizonXI'};if(!$d){return}
             Fill-Choice '' @() $null;Use-Target $d
         }
@@ -305,10 +309,9 @@ function Use-Target($folder){
     Set-Status "$($script:kind): ready" 'Press Install. Your current files are backed up first, and Uninstall puts them back.'
     Show-Lines @()
 }
-# The launcher itself, for games whose accounts are not profiles of the launcher (PlayOnline, HorizonXI, CatsEyeXI).
+# The launcher itself, for games whose accounts are not profiles of the launcher (PlayOnline, CatsEyeXI).
 function Get-AltLauncher([switch]$NoAsk) {
     if($script:kind -eq 'Retail'){return (Join-Path $script:target 'pol.exe')}
-    if($script:kind -eq 'HorizonXI'){$h=Join-Path $env:LOCALAPPDATA 'HorizonXI_Launcher\HorizonXI-Launcher.exe';if(Test-Path -LiteralPath $h){return $h}}
     if($script:kind -eq 'VanaCore'){
         $d=$script:target
         for($i=0;$i -lt 3 -and $d;$i++){$d=Split-Path $d -Parent;if($d){$l=@(Get-ChildItem -LiteralPath $d -Filter '*Launcher*.exe' -File -ErrorAction SilentlyContinue | Where-Object {$_.Name -notmatch 'Updat'});if($l.Count -eq 1){return $l[0].FullName}}}
@@ -317,13 +320,15 @@ function Get-AltLauncher([switch]$NoAsk) {
     $d=New-Object Windows.Forms.OpenFileDialog;$d.Title='Pick the program you start the game with (your launcher)';$d.Filter='Programs|*.exe'
     if($d.ShowDialog($form) -eq 'OK'){$d.FileName}
 }
-# After a launcher click found the game: installed already? Then the multiboxing question, the same for every launcher.
+# After a launcher click found the game: installed already? Then the multiboxing question, the same for every launcher
+# but HorizonXI, whose rules allow one account per player: there Clarity is installed for that one account.
 function Start-Flow {
     if(@(Get-OpenBackups).Count){
         $a=[Windows.Forms.MessageBox]::Show("Clarity is already installed in`r`n$($script:target)`r`n`r`nYes: install it again (update, or change which accounts get Clarity).`r`nNo: uninstall it.`r`nCancel: leave it as it is.",'Clarity','YesNoCancel','Question')
         if($a -eq 'No'){Run-Restore;return}
         if($a -ne 'Yes'){Set-Status 'Clarity is installed here' 'Nothing was changed. Press Uninstall to take it out, or Install to install it again.';return}
     }
+    if($script:kind -eq 'HorizonXI'){Run-Install -Ask;return}
     $a=[Windows.Forms.MessageBox]::Show("Game found:`r`n$($script:target)`r`n`r`nDo you play more than one account at the same time on this PC (multiboxing)?`r`n`r`nYes: you choose which accounts run without Clarity.`r`nNo: Clarity is installed now. Every file it replaces is backed up first, and Uninstall puts it all back.",'Clarity','YesNoCancel','Question')
     if($a -eq 'Cancel'){Set-Status "$($script:kind): nothing was changed" 'Click your launcher again when you are ready. (The Install button installs for one account, without the multiboxing choice.)';return}
     if($a -eq 'Yes'){
@@ -386,7 +391,7 @@ function Copy-Nvidia([string[]]$paths){
 }
 # Missing files that are already on this PC (Downloads, Desktop, Documents): offered, never taken unasked.
 function Offer-FoundNvidia([string[]]$missing){
-    $roots=@((Join-Path $env:USERPROFILE 'Downloads'),[Environment]::GetFolderPath('DesktopDirectory'),[Environment]::GetFolderPath('MyDocuments'))
+    $roots=@(@($script:desk.Downloads,$script:desk.Desktop,$script:desk.Documents,(Join-Path $env:USERPROFILE 'Downloads'),[Environment]::GetFolderPath('DesktopDirectory'),[Environment]::GetFolderPath('MyDocuments')) | Where-Object {$_} | Select-Object -Unique)
     $picked=@()
     foreach($m in $missing){
         $f=@(Search-Tree $roots 3 $m ((Get-Date).AddSeconds(5)) | ForEach-Object {Get-Item -LiteralPath (Join-Path $_ $m)} | Where-Object {$_.Length -gt 1MB -and !$_.FullName.StartsWith($PSScriptRoot,[StringComparison]::OrdinalIgnoreCase)} | Sort-Object LastWriteTime -Descending)
@@ -508,7 +513,7 @@ function Get-Shortcuts($starts){
     $icon=$(if($script:winDir){Join-Path $script:winDir 'Windower.exe'}elseif($script:ashDir){Join-Path $script:ashDir 'Ashita-cli.exe'}elseif($script:offProgram){$script:offProgram})
     foreach($f in $starts){if(!$main -or $f.FullName -ne $main.Target){@{Name=($f.BaseName -replace '^Start ','');Target=$f.FullName;Args='';Dir=$f.DirectoryName;Icon=$icon}}}
 }
-function Add-DesktopIcons($items,[string]$desk=[Environment]::GetFolderPath('DesktopDirectory')){
+function Add-DesktopIcons($items,[string]$desk=$script:desk.Desktop){
     $sh=New-Object -ComObject WScript.Shell
     foreach($i in $items){
         $l=$sh.CreateShortcut((Join-Path $desk "FFXI $($i.Name -replace '[\\/:*?"<>|]','_').lnk"))
@@ -519,7 +524,7 @@ function Add-DesktopIcons($items,[string]$desk=[Environment]::GetFolderPath('Des
     }
 }
 # Uninstall takes the shortcuts away again: only the ones this window made for this game folder.
-function Remove-DesktopIcons([string]$desk=[Environment]::GetFolderPath('DesktopDirectory'),[switch]$OnlyBroken){
+function Remove-DesktopIcons([string]$desk=$script:desk.Desktop,[switch]$OnlyBroken){
     $sh=New-Object -ComObject WScript.Shell;$mark="Clarity Setup: $($script:target)"
     foreach($l in @(Get-ChildItem -LiteralPath $desk -Filter 'FFXI *.lnk' -File -ErrorAction SilentlyContinue)){
         try{$k=$sh.CreateShortcut($l.FullName);if($k.Description -ieq $mark -and (!$OnlyBroken -or !(Test-Path -LiteralPath $k.TargetPath))){Remove-Item -LiteralPath $l.FullName -Force}}catch{}
@@ -594,5 +599,6 @@ function Run-Restore([switch]$NoQuestion) {
     elseif($all -match 'stopped without writes|Backup belongs to another folder|Backup hash mismatch|Close FFXI'){Set-Status 'Uninstall stopped' $(if($done){"$done of $($backups.Count) installation runs were taken out; the next one changed nothing. The reason is in the box below; fix it and press Uninstall again."}else{'This step changed nothing. The reason is in the box below; fix it and press Uninstall again.'})}
     else{Set-Status 'Uninstall did not finish' 'Some files may already be back. The reason is in the box below; fix it and press Uninstall again.'}
 }
+if($script:desk.Other){Show-Lines @("This window runs as the administrator account $env:USERNAME, not as $($script:desk.Name).","The game is looked for in the folders of $($script:desk.Name) as well, and a desktop shortcut goes on the desktop of $($script:desk.Name).")}
 if((Split-Path $pkgRoot -Leaf) -like '*-TEST-ONLY'){$form.Text+=' | LOCAL TEST'}
 if(!$TestOnly){$form.Add_Shown({$form.WindowState='Normal';$wa=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea;$form.Location=[Drawing.Point]::new($wa.Left+[int](($wa.Width-$form.Width)/2),$wa.Top+[int](($wa.Height-$form.Height)/2));$form.Activate()});[void]$form.ShowDialog();$form.Dispose()}
