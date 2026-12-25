@@ -135,7 +135,7 @@ function SafePath($base,$relative) {
 $root=(Resolve-Path -LiteralPath $Target).Path
 $manifest=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'manifest.json') | ConvertFrom-Json
 foreach($entry in $manifest.Files.PSObject.Properties){if((Hash (SafePath $PSScriptRoot $entry.Name)) -ne $entry.Value){throw "Package is damaged: $($entry.Name)"}}
-if($Action -ne 'Check' -and @(Get-Process pol,xiloader,phoenix-loader,horizon-loader,dlss5-feed-host64,Windower,VanaCore -ErrorAction SilentlyContinue).Count){throw 'Close all FFXI / PlayOnline / VanaCore sessions, the Windower launcher and feeder hosts first.'}
+if($Action -ne 'Check' -and @(Get-Process pol,xiloader*,phoenix-loader,horizon-loader,dlss5-feed-host64,Windower,VanaCore -ErrorAction SilentlyContinue).Count){throw 'Close all FFXI / PlayOnline / VanaCore sessions, the Windower launcher and feeder hosts first.'}
 # Windower's settings.xml may carry an XML 1.1 declaration, which .NET's XmlDocument refuses; it is parsed as 1.0
 # and written back with its own declaration. Windower reads either.
 function ReadWindowerXml([string]$p){

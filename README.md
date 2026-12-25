@@ -115,10 +115,10 @@ or Documents folder is found and offered. Otherwise press **Add NVIDIA files** a
 do not have to copy anything by hand. The wrong `nvngx_dlssnr.dll` for your card is refused the same way, before
 anything is changed.
 
-**Start files.** Windower accounts, and alts that run without Clarity, are started with the `Start <account> ...cmd`
-files Clarity writes into the game folder's `FFXI-Clarity-multibox` folder. After installing, the window lists them and
-asks whether you want them on your desktop as icons. Nothing is put on the desktop unless you say yes, and Uninstall takes
-the icons away again. Everything else starts the way it always did.
+**Start files and shortcuts.** Windower accounts, and alts that run without Clarity, are started with the
+`Start <account> ...cmd` files Clarity writes into the game folder's `FFXI-Clarity-multibox` folder. The last page of
+the window lists them. It has a tick box for desktop shortcuts (your main account and those start files) and one to
+start the game right away. Untick the box and nothing is put on your desktop; Uninstall takes the shortcuts away again.
 
 A second window, "DLSS 5 Feed host", opens beside the game: that is Clarity working. See [Shortcuts](#shortcuts)
 for the settings menus.
@@ -443,6 +443,9 @@ Frame generation (e.g. Lossless Scaling) is separate and not configured by this 
     helps with the two NVIDIA files (finds them, or you pick them with **Add NVIDIA files**), installs and tests the
     graphics card in one go (see [Install](#install)). HorizonXI has its own button, and **Uninstall** takes Clarity
     out again.
+  - **Last page:** a tick box for a desktop shortcut that starts the game, and one to start the game right away.
+    If the game is still open the window waits for you to close it, and a folder Windows protects gets an offer to
+    start again as administrator.
   - **Multiboxing on Retail, HorizonXI and CatsEyeXI:** a start file that opens the launcher with Clarity off
     (`-OffProgram`).
   - **Multiboxing on Ashita:** tick the alts in the window (or `-Ashita <folder> -OffProfile "alt"`); each gets a

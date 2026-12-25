@@ -128,7 +128,8 @@ function Show-Name([string]$n){if($n){$n}else{'(default profile)'}}
 
 # ---------- window ----------
 $form=New-Object Windows.Forms.Form
-$form.Text='Clarity  |  Final Fantasy XI'
+$version=$(try{if([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'manifest.json')) -match '"Version"\s*:\s*"([^"]+)"'){$Matches[1]}}catch{})
+$form.Text="Clarity $version  |  Final Fantasy XI" -replace 'Clarity\s+\|','Clarity  |'
 $form.Font=New-Object Drawing.Font('Segoe UI',10)
 $form.StartPosition='CenterScreen';$form.FormBorderStyle='FixedSingle';$form.MaximizeBox=$false
 $form.BackColor=[Drawing.Color]::White
@@ -185,8 +186,17 @@ $choiceLabel=Widget Label '' 25 420 330 24
 $choice=Widget ComboBox '' 25 446 330 28;$choice.DropDownStyle='DropDownList'
 $offLabel=Widget Label 'Tick your alts: they run WITHOUT Clarity' 375 420 360 24
 $off=Widget CheckedListBox '' 375 446 360 76;$off.CheckOnClick=$true
-$log=Widget TextBox '' 25 532 710 170;$log.Multiline=$true;$log.ReadOnly=$true;$log.ScrollBars='Vertical';$log.Font=New-Object Drawing.Font('Consolas',9)
+$bar=Widget ProgressBar '' 25 379 710 5;$bar.Visible=$false
+$log=Widget TextBox '' 25 532 710 146;$log.Multiline=$true;$log.ReadOnly=$true;$log.ScrollBars='Vertical';$log.Font=New-Object Drawing.Font('Consolas',9)
 $log.BackColor=[Drawing.Color]::FromArgb(246,248,250)
+$linkLogs=Widget LinkLabel 'Something wrong? Save the logs for a problem report' 25 684 400 20
+$linkLogs.Add_LinkClicked({
+    if(!$script:target){[void][Windows.Forms.MessageBox]::Show('Click how you start the game first.','Clarity');return}
+    $a="-Target `"$($script:target)`"";if($script:winDir){$a+=" -Windower `"$($script:winDir)`""}
+    Start-Process -FilePath (Join-Path $PSScriptRoot 'CollectLogs.cmd') -ArgumentList $a
+})
+$linkTerms=Widget LinkLabel 'Use at your own risk: disclaimer' 525 684 210 20;$linkTerms.TextAlign='TopRight'
+$linkTerms.Add_LinkClicked({Start-Process -FilePath notepad.exe -ArgumentList "`"$(Join-Path $PSScriptRoot 'DISCLAIMER.md')`""})
 $bInstall=ActionButton 'Install' 25 712 110 {Run-Install}
 $bNvidia=ActionButton 'Add NVIDIA files' 143 712 150 {Add-NvidiaFiles}
 $bTest=ActionButton 'Test graphics card' 301 712 150 {Run-GpuTest}
@@ -196,6 +206,7 @@ $bOpen=ActionButton 'Open game folder' 597 712 138 {
     $starts=Join-Path $script:target 'FFXI-Clarity-multibox'
     Start-Process -FilePath explorer.exe -ArgumentList "`"$(if(@(Get-StartFiles).Count){$starts}else{$script:target})`""
 }
+function Set-Step([int]$n){$bar.Value=$n;$bar.Visible=($n -gt 0);$form.Refresh()}
 function Set-Status($head,$text){$status.Text=$head;$detail.Text=$text;$form.Refresh()}
 function Show-Lines($lines){$log.Lines=[string[]]@($lines | ForEach-Object {"$_"});$log.SelectionStart=$log.TextLength;$log.ScrollToCaret()}
 
@@ -293,14 +304,14 @@ function Use-Target($folder){
     Show-Lines @()
 }
 # The launcher itself, for games whose accounts are not profiles of the launcher (PlayOnline, HorizonXI, CatsEyeXI).
-function Get-AltLauncher {
+function Get-AltLauncher([switch]$NoAsk) {
     if($script:kind -eq 'Retail'){return (Join-Path $script:target 'pol.exe')}
     if($script:kind -eq 'HorizonXI'){$h=Join-Path $env:LOCALAPPDATA 'HorizonXI_Launcher\HorizonXI-Launcher.exe';if(Test-Path -LiteralPath $h){return $h}}
     if($script:kind -eq 'VanaCore'){
         $d=$script:target
         for($i=0;$i -lt 3 -and $d;$i++){$d=Split-Path $d -Parent;if($d){$l=@(Get-ChildItem -LiteralPath $d -Filter '*Launcher*.exe' -File -ErrorAction SilentlyContinue | Where-Object {$_.Name -notmatch 'Updat'});if($l.Count -eq 1){return $l[0].FullName}}}
     }
-    if($TestOnly){return}
+    if($TestOnly -or $NoAsk){return}
     $d=New-Object Windows.Forms.OpenFileDialog;$d.Title='Pick the program you start the game with (your launcher)';$d.Filter='Programs|*.exe'
     if($d.ShowDialog($form) -eq 'OK'){$d.FileName}
 }
@@ -418,60 +429,120 @@ function Show-Check($r){
     if($r.Failed -or !($r.Lines -match '^File prerequisites passed')){Set-Status 'Check stopped' 'Nothing was changed. The reason is in the box below.';return $false}
     $true
 }
-# Check, Install, then the graphics card test, in one go. -Ask: one question first (a launcher click, not the Install button).
+# Check, Install, then the graphics card test, in one go. -Ask: one question first (not a press on the Install button).
 function Run-Install([switch]$Ask,[switch]$NoTest){
+    try{Run-InstallSteps -Ask:$Ask -NoTest:$NoTest}finally{if($bar.Value -lt 100){Set-Step 0}}
+}
+function Test-Admin {[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)}
+function Run-InstallSteps([switch]$Ask,[switch]$NoTest){
     if(!$script:target){throw 'Click how you start the game first.'}
-    Set-Status 'Checking...' ''
+    # An open game keeps its files locked: wait for it here instead of failing half way.
+    while(!$TestOnly -and @(Get-Process pol,xiloader*,phoenix-loader,horizon-loader,dlss5-feed-host64,Windower,VanaCore -ErrorAction SilentlyContinue).Count){
+        if([Windows.Forms.MessageBox]::Show("The game, PlayOnline, Windower or Clarity's helper window is still open.`r`n`r`nClose it, then press Retry.",'Clarity','RetryCancel','Warning') -ne 'Retry'){
+            Set-Status 'Close the game first' 'Nothing was changed. Close the game and its launcher, then press Install.';return
+        }
+    }
+    Set-Step 15;Set-Status 'Checking...' ''
     if(!(Show-Check (Invoke-Setup 'Check' (Get-SetupArgs)))){return}
     if($Ask -and [Windows.Forms.MessageBox]::Show("Game found:`r`n$($script:target)`r`n`r`nInstall Clarity now?`r`n`r`nEvery file it replaces is backed up first, and Uninstall puts it all back.",'Clarity','YesNo','Question') -ne 'Yes'){
         Set-Status 'Ready to install' 'Nothing was changed. Press Install when you are ready.';return
     }
-    Set-Status 'Installing...' 'This takes a few seconds.'
+    Set-Step 45;Set-Status 'Installing...' 'This takes a few seconds.'
     $since=(Get-Date).AddSeconds(-2)
     $r=Invoke-Setup 'Install' (Get-SetupArgs)
     Show-Lines $r.Lines
     if(!@($r.Lines -match '^Installed\. Backup: ').Count){
         if($r.Lines -match 'Close all FFXI'){Set-Status 'Close the game first' 'Nothing was changed. The game, PlayOnline, Windower or the helper window is still open. Close them, then press Install.'}
+        elseif(($r.Lines -match 'does not let this program write|is denied|UnauthorizedAccess') -and !(Test-Admin)){
+            Set-Status 'Windows needs administrator rights for this folder' 'Nothing was changed. Start Clarity Setup as administrator and install again.'
+            if(!$TestOnly -and [Windows.Forms.MessageBox]::Show("Windows only lets an administrator change this game folder:`r`n$($script:target)`r`n`r`nStart Clarity Setup again as administrator now? Then click your launcher once more.",'Clarity','YesNo','Question') -eq 'Yes'){
+                try{Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -ArgumentList "-NoProfile -STA -ExecutionPolicy Bypass -File `"$PSCommandPath`"";$form.Close()}catch{}
+            }
+        }
         else{Set-Status 'Not installed' 'Nothing was changed. The reason is in the box below.'}
         return
     }
     $starts=@(Get-StartFiles | Where-Object {$_.LastWriteTime -ge $since})
     $how=$(if($starts.Count){'Start your accounts with the Start files (press Open start files).'}else{'Start the game the way you always do.'})
     if($starts.Count){$bOpen.Text='Open start files'}
+    Set-Step 75
     $result=$(if($NoTest){'skipped'}else{Run-GpuTest})
-    if($result -eq 'pass'){Set-Status 'All done' "Clarity is installed and your graphics card passed the test. $how"}
-    elseif($result -eq 'skipped'){Set-Status 'Clarity installed' $how}
-    if($starts.Count -and !$TestOnly){Offer-DesktopIcons $starts}
+    if($result -eq 'pass'){Set-Step 100;Set-Status 'All done' "Clarity is installed and your graphics card passed the test. $how"}
+    elseif($result -eq 'skipped'){Set-Step 100;Set-Status 'Clarity installed' $how}
+    if($result -eq 'pass' -and !$TestOnly){Show-Finish $starts}
 }
 # The start files Install wrote into the game folder (Windower accounts, and alts that run without Clarity).
 function Get-StartFiles {
     if(!$script:target){return}
     Get-ChildItem -LiteralPath (Join-Path $script:target 'FFXI-Clarity-multibox') -Filter 'Start *.cmd' -File -ErrorAction SilentlyContinue | Sort-Object Name
 }
-function Add-DesktopIcons($files,[string]$desk=[Environment]::GetFolderPath('DesktopDirectory')){
+# What starts the main account: Windower's key-blocking start file, the Ashita profile, or the launcher itself.
+function Get-MainStart($starts){
+    if($script:kind -eq 'Windower'){
+        $on=@($starts | Where-Object {$_.Name -like '* - Clarity on.cmd'});if(!$on.Count){return}
+        $main=$(if($choice.SelectedIndex -ge 0 -and $script:profiles.Count){"Start $($script:profiles[$choice.SelectedIndex].Name) - Clarity on.cmd"})
+        $f=@(@($on | Where-Object {$_.Name -eq $main})+$on)[0]
+        return @{Name=($f.BaseName -replace '^Start ','');Target=$f.FullName;Args='';Dir=$f.DirectoryName;Icon=(Join-Path $script:winDir 'Windower.exe')}
+    }
+    if($script:kind -eq 'Ashita'){
+        if(!$script:ashDir -or !$script:profiles.Count -or $choice.SelectedIndex -lt 0){return}
+        $n=$script:profiles[$choice.SelectedIndex].Name;$e=Join-Path $script:ashDir 'Ashita-cli.exe'
+        return @{Name="$n - Clarity on";Target=$e;Args="`"$n.ini`"";Dir=$script:ashDir;Icon=$e}
+    }
+    $e=Get-AltLauncher -NoAsk
+    if($e -and (Test-Path -LiteralPath $e)){
+        $n=[IO.Path]::GetFileNameWithoutExtension($e);if($n -ieq 'pol'){$n='PlayOnline'}
+        @{Name="$n - Clarity on";Target=$e;Args='';Dir=(Split-Path $e);Icon=$e}
+    }
+}
+# Everything a desktop shortcut can be made for: the main account first, then the other start files.
+function Get-Shortcuts($starts){
+    $main=Get-MainStart $starts;if($main){$main}
+    $icon=$(if($script:winDir){Join-Path $script:winDir 'Windower.exe'}elseif($script:ashDir){Join-Path $script:ashDir 'Ashita-cli.exe'}elseif($script:offProgram){$script:offProgram})
+    foreach($f in $starts){if(!$main -or $f.FullName -ne $main.Target){@{Name=($f.BaseName -replace '^Start ','');Target=$f.FullName;Args='';Dir=$f.DirectoryName;Icon=$icon}}}
+}
+function Add-DesktopIcons($items,[string]$desk=[Environment]::GetFolderPath('DesktopDirectory')){
     $sh=New-Object -ComObject WScript.Shell
-    $exe=$(if($script:winDir){Join-Path $script:winDir 'Windower.exe'}elseif($script:ashDir){Join-Path $script:ashDir 'Ashita-cli.exe'})
-    foreach($f in $files){
-        $l=$sh.CreateShortcut((Join-Path $desk "FFXI $($f.BaseName -replace '^Start ','').lnk"))
-        $l.TargetPath=$f.FullName;$l.WorkingDirectory=$f.DirectoryName;$l.WindowStyle=7
-        if($exe -and (Test-Path -LiteralPath $exe)){$l.IconLocation="$exe,0"}
+    foreach($i in $items){
+        $l=$sh.CreateShortcut((Join-Path $desk "FFXI $($i.Name -replace '[\\/:*?"<>|]','_').lnk"))
+        $l.TargetPath=$i.Target;$l.Arguments=$i.Args;$l.WorkingDirectory=$i.Dir;$l.Description="Clarity Setup: $($script:target)"
+        if($i.Target -like '*.cmd'){$l.WindowStyle=7}
+        if($i.Icon -and (Test-Path -LiteralPath $i.Icon)){$l.IconLocation="$($i.Icon),0"}
         $l.Save()
     }
 }
-# Uninstall takes the icons away again: only the ones that start a file in this game folder.
+# Uninstall takes the shortcuts away again: only the ones this window made for this game folder.
 function Remove-DesktopIcons([string]$desk=[Environment]::GetFolderPath('DesktopDirectory')){
-    $sh=New-Object -ComObject WScript.Shell;$prefix=(Join-Path $script:target 'FFXI-Clarity-multibox')+'\'
+    $sh=New-Object -ComObject WScript.Shell;$mark="Clarity Setup: $($script:target)"
     foreach($l in @(Get-ChildItem -LiteralPath $desk -Filter 'FFXI *.lnk' -File -ErrorAction SilentlyContinue)){
-        try{if("$($sh.CreateShortcut($l.FullName).TargetPath)".StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){Remove-Item -LiteralPath $l.FullName -Force}}catch{}
+        try{if($sh.CreateShortcut($l.FullName).Description -ieq $mark){Remove-Item -LiteralPath $l.FullName -Force}}catch{}
     }
 }
-# Asked, never done unasked: desktop icons for the start files.
-function Offer-DesktopIcons($files){
-    $text="Clarity wrote a start file for each account:`r`n`r`n$(($files | ForEach-Object {'    '+$_.BaseName}) -join "`r`n")`r`n`r`nStart the game with these from now on."
-    if($script:kind -eq 'Windower'){$text+=' Started from the Windower launcher, Clarity still runs, but Windower console text and key binds can reach the game.'}
-    if($script:offProgram){$text+="`r`n`r`nFor your alts: close your launcher, open it with the Clarity off start file and start the alts from it. Then close it, open it the way you always do, and start your main. Windows opened from the Clarity off launcher run without Clarity."}
-    elseif($files | Where-Object {$_.Name -like '* - Clarity off.cmd'}){$text+=' An alt started any other way runs WITH Clarity.'}
-    if([Windows.Forms.MessageBox]::Show("$text`r`n`r`nPut them on your desktop as icons?",'Clarity','YesNo','Question') -eq 'Yes'){Add-DesktopIcons $files;$detail.Text+=' The icons are on your desktop.'}
+# The last page: what was written, a desktop shortcut if you want one, and starting the game right away.
+function Show-Finish($starts){
+    $items=@(Get-Shortcuts $starts);$main=Get-MainStart $starts
+    $text='Clarity is installed and your graphics card passed the test.'
+    if($starts.Count){
+        $text+="`r`n`r`nStart files written for your accounts:`r`n$(($starts | ForEach-Object {'    '+$_.BaseName}) -join "`r`n")`r`nStart those accounts with them from now on."
+        if($script:kind -eq 'Windower'){$text+=' Started from the Windower launcher, Clarity still runs, but Windower console text and key binds can reach the game.'}
+        if($script:offProgram){$text+="`r`n`r`nFor your alts: close your launcher, open it with the Clarity off start file and start the alts from it. Then close it, open it the way you always do, and start your main."}
+        elseif($starts | Where-Object {$_.Name -like '* - Clarity off.cmd'}){$text+=' An alt started any other way runs WITH Clarity.'}
+    }else{$text+="`r`n`r`nStart the game the way you always do. A second window, DLSS 5 Feed host, opens beside it: that is Clarity working."}
+    $f=New-Object Windows.Forms.Form;$f.Text='Clarity is installed';$f.Font=$form.Font;$f.StartPosition='CenterParent';$f.FormBorderStyle='FixedDialog';$f.MaximizeBox=$false;$f.MinimizeBox=$false;$f.BackColor=[Drawing.Color]::White
+    $l=New-Object Windows.Forms.Label;$l.SetBounds(18,14,584,10);$l.MaximumSize=New-Object Drawing.Size(584,0);$l.AutoSize=$true;$l.Text=$text;$f.Controls.Add($l)
+    $y=$l.PreferredHeight+30;$cIcon=$null;$cStart=$null
+    if($items.Count){
+        $cIcon=New-Object Windows.Forms.CheckBox;$cIcon.SetBounds(18,$y,584,26);$cIcon.Checked=$true
+        $cIcon.Text=$(if($items.Count -gt 1){"Put $($items.Count) shortcuts on my desktop:"}else{"Put a shortcut on my desktop: FFXI $($items[0].Name)"});$f.Controls.Add($cIcon);$y+=28
+        if($items.Count -gt 1){$n=New-Object Windows.Forms.Label;$n.SetBounds(38,$y,564,(20*$items.Count));$n.Text=($items | ForEach-Object {"FFXI $($_.Name)"}) -join "`r`n";$n.ForeColor=[Drawing.Color]::DimGray;$f.Controls.Add($n);$y+=20*$items.Count+6}
+    }
+    if($main){$cStart=New-Object Windows.Forms.CheckBox;$cStart.SetBounds(18,$y,584,26);$cStart.Checked=$true;$cStart.Text="Start the game now ($($main.Name))";$f.Controls.Add($cStart);$y+=30}
+    $ok=New-Object Windows.Forms.Button;$ok.SetBounds(492,($y+8),110,36);$ok.Text='Finish';$ok.DialogResult='OK';$ok.FlatStyle='Flat';$ok.BackColor=[Drawing.Color]::FromArgb(21,65,91);$ok.ForeColor=[Drawing.Color]::White;$f.Controls.Add($ok);$f.AcceptButton=$ok
+    $f.ClientSize=New-Object Drawing.Size(620,($y+58))
+    $r=$f.ShowDialog($form);$wantIcon=($cIcon -and $cIcon.Checked);$wantStart=($cStart -and $cStart.Checked);$f.Dispose()
+    if($r -ne 'OK'){return}
+    if($wantIcon){Add-DesktopIcons $items;$detail.Text+=$(if($items.Count -gt 1){' The shortcuts are on your desktop.'}else{' The shortcut is on your desktop.'})}
+    if($wantStart){try{if($main.Args){Start-Process -FilePath $main.Target -ArgumentList $main.Args -WorkingDirectory $main.Dir}else{Start-Process -FilePath $main.Target -WorkingDirectory $main.Dir}}catch{[void][Windows.Forms.MessageBox]::Show("The game could not be started from here: $($_.Exception.Message)`r`n`r`nStart it the way you always do.",'Clarity')}}
 }
 function Run-GpuTest {
     if(!$script:target){throw 'Click how you start the game first.'}
