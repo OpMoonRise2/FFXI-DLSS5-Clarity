@@ -658,6 +658,12 @@ Logs: `bootloader\dlss5-feed.log` (game side), `bootloader\host64\dlss5-feed-hos
   not create a vertex buffer and crashed when it used it. Run 1.3.2's `Install.cmd`, which sets `VRAM=2048` in
   `dgVoodoo.conf`. By hand: close the game, open `bootloader\dgVoodoo.conf` in Notepad and put `VRAM=2048` on the
   line under `[DirectX]` (or change the existing `VRAM` line). Your graphics card's own memory is not the limit.
+- **The game freezes or closes while playing, and Windows names `nvlddmkm` (LiveKernelEvent 141) or
+  `DXGI_ERROR_DEVICE_HUNG` (`0x887A0006`).** The graphics driver stopped answering during a DLSS frame. In this
+  order: turn off any GPU or memory overclock, including **Automatic Tuning** in the NVIDIA app (an overclock
+  that holds in other games can fail under the neural pass); then install NVIDIA driver 616.56 (see
+  [Requirements](#requirements)). Save the logs before you start the game again, because a new start
+  overwrites them. Reported on an RTX 4070 Ti (2026-12-25); which of the two steps fixed it was not separated.
 - **`Check.cmd` says the folder is a launcher's own install folder.** You extracted the package where the launcher
   app lives (on HorizonXI, `%LOCALAPPDATA%\HorizonXI_Launcher`). The game starts from its bootloader folder: on
   HorizonXI `%LOCALAPPDATA%\HorizonXI\Game\bootloader`, the folder holding `horizon-loader.exe`. Extract it there.
