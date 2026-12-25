@@ -68,8 +68,8 @@ dgVoodoo's licence only allows shipping it with a mod for a particular game. For
 - **An NVIDIA RTX GPU** (GeForce RTX 20 series or newer, or an RTX workstation card). GTX, MX, AMD and Intel
   cards cannot run DLSS: `Check.cmd` refuses them. This package was tested on an **RTX 4060 8GB** with
   drivers **616.92 and 616.56** (the current stack was played on 616.56).
-  **If the game crashes on a newer driver, go back to 616.56.** One player's RTX 4070 Ti crashed on driver 617.14
-  and stopped crashing on 616.56 (reported 2026-12-25).
+  **Use driver 616.56 if you get crashes.** It is the driver this was built and played on (RTX 4060), and an
+  RTX 4070 Ti that crashed on 617.14 stopped crashing on it (reported 2026-12-25).
 - Two NVIDIA files you supply yourself (licensing does not allow including them):
   - `nvngx_dlss.dll` (DLSS, tested 310.9.1; from any DLSS game or DLSS Swapper).
   - `nvngx_dlssnr.dll` (the neural model). **Which build matters, and the version number does not tell them
