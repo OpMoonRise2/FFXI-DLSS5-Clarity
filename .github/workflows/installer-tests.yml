@@ -7,7 +7,7 @@ on:
     inputs:
       base_release:
         description: Release whose payload binaries are reused
-        default: v1.3.3
+        default: v1.4
   push:
     paths: ['installer/**', 'tools/**', 'multibox/**', 'defaults/**', 'presets/**', '.github/workflows/installer-tests.yml']
 jobs:
@@ -21,18 +21,18 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ inputs.base_release || 'v1.3.3' }}
+          BASE: ${{ inputs.base_release || 'v1.4' }}
         run: |
           gh release download $env:BASE --repo $env:GITHUB_REPOSITORY --pattern '*.zip' --dir base
           Expand-Archive (Get-ChildItem base\*.zip).FullName -DestinationPath base\x
           $pkg = (Get-ChildItem base\x -Directory)[0].FullName
           New-Item -ItemType Directory stack | Out-Null
-          Copy-Item "$pkg\payload\*" stack -Recurse
+          Copy-Item "$pkg\Files\payload\*" stack -Recurse
           "PKG=$pkg" >> $env:GITHUB_ENV
       - name: Build the release zip
         shell: powershell
         run: |
-          $fork = (Get-Content -Raw "$env:PKG\manifest.json" | ConvertFrom-Json).ForkCommit
+          $fork = (Get-Content -Raw "$env:PKG\Files\manifest.json" | ConvertFrom-Json).ForkCommit
           & .\tools\Build-Release.ps1 -StackDir (Resolve-Path stack).Path -ForkCommit $fork
       - name: Installer tests (Windows PowerShell 5.1)
         shell: powershell
