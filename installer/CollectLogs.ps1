@@ -4,16 +4,21 @@ param([string]$Target, [string]$OutDir, [string]$Windower)
 # and versions), Check output, GPU/driver and recent crash records. Reads only; never changes the install.
 # The Windows user name (<user>) and PC name (<pc>) are replaced in every text file so the zip does not identify the reporter.
 $ErrorActionPreference='Stop'
-if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent($PSScriptRoot).FullName }
-if ([string]::IsNullOrWhiteSpace($OutDir)) { $OutDir = [Environment]::GetFolderPath('Desktop') }
+if ([string]::IsNullOrWhiteSpace($Target)) { $Target = [IO.Directory]::GetParent([IO.Directory]::GetParent($PSScriptRoot).FullName).FullName }
+# The zip goes on the desktop of the person at the keyboard, also when this runs as a separate administrator account.
+. (Join-Path $PSScriptRoot 'Detection.ps1')
+$deskUser=Get-DeskUser
+if ([string]::IsNullOrWhiteSpace($OutDir)) { $OutDir = $deskUser.Desktop }
 $root=(Resolve-Path -LiteralPath $Target).Path
 $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
 $work=Join-Path ([IO.Path]::GetTempPath()) "FFXI-Clarity-support-$stamp"
 [void][IO.Directory]::CreateDirectory($work)
 # The profile folder can differ from the user name (renamed account), so both are scrubbed inside paths
-$userNames=@($env:USERNAME,$(if($env:USERPROFILE){Split-Path $env:USERPROFILE -Leaf})) | Where-Object {$_} | Select-Object -Unique
+$userNames=@($env:USERNAME,$(if($env:USERPROFILE){Split-Path $env:USERPROFILE -Leaf}),$deskUser.Name) | Where-Object {$_} | Select-Object -Unique
 function Scrub([string]$s) {
     foreach($n in $userNames){$s=[regex]::Replace($s,'(?<=[\\/])'+[regex]::Escape($n)+'(?=[\\/])','<user>','IgnoreCase')}
+    # Any other account's folder named in a path (a game in another account's OneDrive, say).
+    $s=[regex]::Replace($s,'(?<=[\\/]Users[\\/])(?!Public[\\/]|Default[\\/]|<user>)[^\\/:*?"<>|\r\n]+(?=[\\/])','<user>','IgnoreCase')
     if($env:COMPUTERNAME){$s=[regex]::Replace($s,'\b'+[regex]::Escape($env:COMPUTERNAME)+'\b','<pc>','IgnoreCase')}
     $s
 }
@@ -89,7 +94,7 @@ Save 'check.txt' $check
 # System: Windows, GPU and driver, display, running game processes
 $sys=[Text.StringBuilder]::new()
 [void]$sys.AppendLine("Collected: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')")
-[void]$sys.AppendLine("Package: $(Split-Path $PSScriptRoot -Leaf)")
+[void]$sys.AppendLine("Package: $(Split-Path (Split-Path $PSScriptRoot -Parent) -Leaf)")
 try{$m=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'manifest.json') | ConvertFrom-Json;[void]$sys.AppendLine("Package version: $($m.Version)")}catch{}
 [void]$sys.AppendLine("Bootloader: $(Scrub $root)")
 if($Windower){[void]$sys.AppendLine("Windower: $(Scrub $Windower)")}
