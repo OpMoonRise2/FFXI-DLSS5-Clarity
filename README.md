@@ -5,6 +5,7 @@
 <p align="center">
   <a href="https://www.nexusmods.com/finalfantasy11/mods/51"><img src="https://img.shields.io/badge/Nexus%20Mods-Download-d98f40?logo=nexusmods&logoColor=white" alt="Download on Nexus Mods"></a>
   <a href="https://github.com/OpMoonRise2/FFXI-DLSS5-Clarity/releases"><img src="https://img.shields.io/github/v/release/OpMoonRise2/FFXI-DLSS5-Clarity?label=GitHub%20release" alt="Latest GitHub release"></a>
+  <a href="https://discord.gg/9KejwHgKnX"><img src="https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white" alt="Join the Clarity Discord"></a>
 </p>
 
 # FFXI-DLSS5-Clarity
@@ -33,7 +34,7 @@ Character creation scenes, with the original game on the left and DLSS 5 Clarity
 
 Watch the [full side-by-side comparison of every race](https://youtu.be/IqcWFOr8ZcY) on YouTube.
 
-New to Clarity? Watch the [install guide on YouTube](https://www.youtube.com/watch?v=JU4_MjepznI). You can also download it from [Nexus Mods](https://www.nexusmods.com/finalfantasy11/mods/51).
+New to Clarity? Watch the [install guide on YouTube](https://www.youtube.com/watch?v=JU4_MjepznI). You can also download it from [Nexus Mods](https://www.nexusmods.com/finalfantasy11/mods/51). Questions or screenshots? Join the [Clarity Discord](https://discord.gg/9KejwHgKnX).
 
 FFXI is a 2002 32-bit Direct3D 8 game with no DLSS of its own. This package wires together
 existing community work (credited in [CREDITS.md](CREDITS.md)) and adds a patched OptiScaler build
