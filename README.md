@@ -34,7 +34,7 @@ Character creation scenes, with the original game on the left and DLSS 5 Clarity
 
 Watch the [full side-by-side comparison of every race](https://youtu.be/IqcWFOr8ZcY) on YouTube.
 
-New to Clarity? Watch the [install guide on YouTube](https://www.youtube.com/watch?v=JU4_MjepznI). You can also download it from [Nexus Mods](https://www.nexusmods.com/finalfantasy11/mods/51). Questions or screenshots? Join the [Clarity Discord](https://discord.gg/9KejwHgKnX).
+New to Clarity? Watch the [Clarity 1.4 install guide on YouTube](https://www.youtube.com/watch?v=X--d82fgOrw). You can also download it from [Nexus Mods](https://www.nexusmods.com/finalfantasy11/mods/51). Questions or screenshots? Join the [Clarity Discord](https://discord.gg/9KejwHgKnX).
 
 FFXI is a 2002 32-bit Direct3D 8 game with no DLSS of its own. This package wires together
 existing community work (credited in [CREDITS.md](CREDITS.md)) and adds a patched OptiScaler build
